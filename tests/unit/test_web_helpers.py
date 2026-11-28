@@ -379,3 +379,78 @@ class TestResolveWithin:
         os.symlink(tmp_path, base / "link")
         with pytest.raises(ValueError):
             resolve_within(base, "link/outside.json")
+
+
+class TestResolveWithinPayloads:
+    """Traversal payloads that must never resolve outside the base."""
+
+    @pytest.mark.parametrize(
+        "payload",
+        [
+            "../secret.json",
+            "../../etc/passwd",
+            "a/../../secret.json",
+            "..\\..\\secret.json",
+            "%2e%2e%2fsecret.json",
+            "%2e%2e/%2e%2e/secret.json",
+            "/etc/passwd",
+            "a\x00.png",
+            "..\x00/secret",
+            "",
+        ],
+    )
+    def test_payload_rejected(self, tmp_path, payload):
+        base = tmp_path / "gallery"
+        base.mkdir()
+        with pytest.raises(ValueError):
+            resolve_within(base, payload)
+
+    def test_bare_base_rejected(self, tmp_path):
+        with pytest.raises(ValueError):
+            resolve_within(tmp_path, ".")
+
+
+class TestResolveGalleryFilePathHardening:
+    def test_glob_metacharacters_in_name_are_literal(self, tmp_path):
+        from ai_artist.web.helpers import resolve_gallery_file_path
+
+        (tmp_path / "2026").mkdir()
+        (tmp_path / "2026" / "real.png").write_bytes(b"x")
+        # "*" must not act as a glob and match real.png
+        result = resolve_gallery_file_path("elsewhere/*.png", tmp_path)
+        assert result != "2026/real.png"
+
+    def test_symlink_escape_not_returned(self, tmp_path):
+        from ai_artist.web.helpers import resolve_gallery_file_path
+
+        base = tmp_path / "gallery"
+        base.mkdir()
+        outside = tmp_path / "outside"
+        outside.mkdir()
+        (outside / "loot.png").write_bytes(b"x")
+        os.symlink(outside, base / "link")
+        result = resolve_gallery_file_path("loot.png", base)
+        assert not result.startswith("link/")
+
+
+class TestGallerySaveDir:
+    def test_dir_is_inside_gallery_and_created(self, tmp_path):
+        from ai_artist.web.helpers import gallery_save_dir
+
+        d = gallery_save_dir(tmp_path, featured=True)
+        assert d.is_dir()
+        assert d.name == "featured"
+        assert d.resolve().is_relative_to(tmp_path.resolve())
+
+    def test_symlinked_month_dir_escaping_gallery_rejected(self, tmp_path):
+        from datetime import datetime
+
+        from ai_artist.web.helpers import gallery_save_dir
+
+        base = tmp_path / "gallery"
+        (base / datetime.now().strftime("%Y")).mkdir(parents=True)
+        outside = tmp_path / "outside"
+        outside.mkdir()
+        os.symlink(outside, base / datetime.now().strftime("%Y/%m"))
+        with pytest.raises(ValueError):
+            gallery_save_dir(base, featured=False)

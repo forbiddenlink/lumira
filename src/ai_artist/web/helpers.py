@@ -1,8 +1,12 @@
 """Helper functions for the web API to keep routes clean and focused."""
 
+import glob
 import json
 import os
+import re
+from datetime import datetime
 from pathlib import Path
+from urllib.parse import unquote
 
 import numpy as np
 from PIL import Image
@@ -24,6 +28,14 @@ def resolve_within(base: str | Path, user_path: str | Path) -> Path:
     Raises:
         ValueError: if the resolved path is not strictly inside ``base``.
     """
+    raw = os.fspath(user_path)
+    if "\x00" in raw or not raw:
+        raise ValueError("invalid path")
+    # Reject traversal segments in any common encoding, even where they would
+    # stay inside the base, so an encoded "../" is never treated as benign.
+    decoded = unquote(unquote(raw)).replace("\\", "/")
+    if "\x00" in decoded or ".." in re.split(r"/+", decoded):
+        raise ValueError("path traversal rejected")
     base_real = os.path.realpath(base)
     candidate = os.path.realpath(os.path.join(base_real, user_path))
     # One plain negated startswith guard, and only ``candidate`` is returned.
@@ -33,6 +45,24 @@ def resolve_within(base: str | Path, user_path: str | Path) -> Path:
     if not candidate.startswith(base_real + os.sep):
         raise ValueError("path escapes base directory")
     return Path(candidate)
+
+
+def gallery_save_dir(gallery_path: str | Path, featured: bool = False) -> Path:
+    """Create and return the dated upload directory, guaranteed inside the gallery.
+
+    The location is built from the clock, never from request data. Going
+    through ``resolve_within`` anyway means a symlinked month directory cannot
+    redirect uploads outside the gallery.
+
+    Raises:
+        ValueError: if the directory resolves outside ``gallery_path``.
+    """
+    rel = datetime.now().strftime("%Y/%m")
+    if featured:
+        rel += "/featured"
+    save_dir = resolve_within(gallery_path, rel)
+    save_dir.mkdir(parents=True, exist_ok=True)
+    return save_dir
 
 
 def resolve_gallery_file_path(filename: str, gallery_path: str | Path) -> str:
@@ -54,8 +84,9 @@ def resolve_gallery_file_path(filename: str, gallery_path: str | Path) -> str:
         pass  # Escapes the gallery; try the basename search below.
 
     if stored.name:
-        for candidate in gallery_base.rglob(stored.name):
-            if candidate.is_file():
+        # glob.escape keeps "*", "?" and "[" in a stored name literal.
+        for candidate in gallery_base.rglob(glob.escape(stored.name)):
+            if candidate.is_file() and candidate.resolve().is_relative_to(gallery_base):
                 return str(candidate.relative_to(gallery_base)).replace("\\", "/")
 
     return rel
