@@ -60,6 +60,7 @@ from .helpers import (
     calculate_gallery_stats,
     calculate_gallery_stats_from_db,
     filter_by_search,
+    gallery_save_dir,
     is_valid_image,
     load_image_metadata,
     resolve_within,
@@ -1408,14 +1409,10 @@ async def upload_image(
 
     # Determine save path (featured or regular)
     gallery_path_obj = Path(gallery_path)
-    year_month = datetime.now().strftime("%Y/%m")
-
-    if metadata.get("featured"):
-        save_dir = gallery_path_obj / year_month / "featured"
-    else:
-        save_dir = gallery_path_obj / year_month
-
-    save_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        save_dir = gallery_save_dir(gallery_path, bool(metadata.get("featured")))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="Invalid upload path") from exc
     image_path = save_dir / filename
 
     # Save image (async file I/O)
@@ -1487,14 +1484,14 @@ async def upload_batch(
 
             # Save paths
             gallery_path_obj = Path(gallery_path)
-            year_month = datetime.now().strftime("%Y/%m")
-
-            if metadata.get("featured"):
-                save_dir = gallery_path_obj / year_month / "featured"
-            else:
-                save_dir = gallery_path_obj / year_month
-
-            save_dir.mkdir(parents=True, exist_ok=True)
+            try:
+                save_dir = gallery_save_dir(
+                    gallery_path, bool(metadata.get("featured"))
+                )
+            except ValueError as exc:
+                raise HTTPException(
+                    status_code=400, detail="Invalid upload path"
+                ) from exc
             image_path = save_dir / filename
 
             # Save image (async file I/O)

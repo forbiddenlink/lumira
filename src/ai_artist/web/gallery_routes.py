@@ -1,6 +1,7 @@
 """Community Gallery API routes - public sharing, likes, comments."""
 
 import json
+import os
 import re
 import secrets
 from datetime import UTC, datetime, timedelta
@@ -216,12 +217,13 @@ def _resolve_image_for_publish(
             status_code=400, detail="Either image_id or path is required"
         )
 
-    rel = path.lstrip("/").replace("\\", "/")
-    gallery_base = Path(gallery_path).resolve()
+    # Absolute paths and traversal are rejected by resolve_within, not stripped.
+    rel = path.replace("\\", "/")
     try:
-        full_path = resolve_within(gallery_base, rel)
+        full_path = resolve_within(gallery_path, rel)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail="Invalid image path") from exc
+    gallery_base = Path(os.path.realpath(gallery_path))
 
     if not full_path.is_file():
         raise HTTPException(status_code=404, detail="Image file not found")
