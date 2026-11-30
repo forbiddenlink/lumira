@@ -8,7 +8,7 @@
 # ============================================
 # Stage 1: Builder
 # ============================================
-FROM python:3.14-slim@sha256:9aaa474097d094040649f2162a627c0049b408f52138d980916788d80f04802f AS builder
+FROM python:3.14-slim@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604 AS builder
 
 WORKDIR /app
 
@@ -23,7 +23,7 @@ RUN pip install --user --no-cache-dir -r requirements-gallery.txt
 # ============================================
 # Stage 2: Runtime
 # ============================================
-FROM python:3.14-slim@sha256:9aaa474097d094040649f2162a627c0049b408f52138d980916788d80f04802f
+FROM python:3.14-slim@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604
 
 RUN groupadd --gid 1000 aiartist \
     && useradd --uid 1000 --gid aiartist --shell /bin/bash --create-home aiartist
