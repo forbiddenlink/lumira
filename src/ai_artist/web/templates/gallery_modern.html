@@ -3373,9 +3373,9 @@
     </div>
 
     <div class="room-bar">
-    <p class="room-presence" id="room-presence" hidden>
+    <p class="room-presence" id="room-presence">
       <span class="room-presence-dot" aria-hidden="true"></span>
-      <span>Lumira is feeling <em id="room-presence-mood"></em>.</span>
+      <span>Lumira is feeling <em id="room-presence-mood">{{ initial_mood | default('contemplative', true) }}</em>.</span>
     </p>
     <div class="creation-fab" id="creation-fab">
       <button
@@ -3743,6 +3743,7 @@
           <div class="loading">
             <div class="spinner"></div>
             Loading artworks...
+            <noscript><p>The gallery needs JavaScript to show Lumira's artworks. Enable it and reload this page.</p></noscript>
           </div>
         </div>
       </div>
@@ -4249,7 +4250,7 @@
 
           if (stateRes.status === 'fulfilled' && stateRes.value.ok) {
             const stateData = await stateRes.value.json();
-            mood = (stateData.mood || stateData.current_mood || '').toLowerCase();
+            mood = (stateData.mood || stateData.current_mood || '').trim().toLowerCase();
             feeling = stateData.feeling || null;
           }
 
@@ -4648,7 +4649,7 @@
         const mood = window._lumiraMood;
         const colors = mood && MOOD_COLORS[mood] ? MOOD_COLORS[mood] : null;
         const bgStyle = colors ? colors.bg : 'linear-gradient(135deg, rgba(196,165,116,0.06), rgba(184,122,106,0.06))';
-        const moodText = mood ? escapeHTML(mood) : 'inspired';
+        const moodText = escapeHTML(mood || 'contemplative');
         return '<div class="empty-wall">' +
           '<div class="empty-wall-plate" style="background:' + bgStyle + '" aria-hidden="true"></div>' +
           '<div class="empty-wall-label">' +

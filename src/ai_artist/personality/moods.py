@@ -38,6 +38,26 @@ class Mood(str, Enum):
     BOLD = "bold"
 
 
+# Fallback mood when none is known (matches the persisted-state default in
+# MoodSystem.from_dict, which also falls back to "contemplative").
+DEFAULT_MOOD = Mood.CONTEMPLATIVE
+
+
+def normalize_mood(raw: "Mood | str | None") -> str:
+    """Return a valid mood word, falling back to DEFAULT_MOOD.
+
+    Guards user-facing copy such as "Lumira is feeling <mood>." from ever
+    rendering a blank or unknown word.
+    """
+    if isinstance(raw, Mood):
+        return raw.value
+    word = (raw or "").strip().lower()
+    try:
+        return Mood(word).value
+    except ValueError:
+        return DEFAULT_MOOD.value
+
+
 # Neutral moods that intense emotions decay toward
 NEUTRAL_MOODS = [Mood.CONTEMPLATIVE, Mood.SERENE, Mood.INTROSPECTIVE]
 
