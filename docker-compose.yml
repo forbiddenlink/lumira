@@ -46,7 +46,7 @@ services:
 
   # FalkorDB for graph memory (institutional knowledge)
   falkordb:
-    image: falkordb/falkordb:latest@sha256:491d8eee0b6a746d5786a86b365356cb324d8096e8abffdd279e172328a33652
+    image: falkordb/falkordb:latest@sha256:56160275dcd432daf441e761873c0747016ae222d9be4218433f5d009bf02079
     volumes:
       - falkordb_data:/data
     deploy:
