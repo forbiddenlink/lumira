@@ -35,6 +35,7 @@ from starlette.datastructures import UploadFile as StarletteUploadFile
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from ..gallery.manager import GalleryManager
+from ..personality.moods import normalize_mood
 from ..utils.config import WebConfig
 from ..utils.json_store import load_json_value, write_json_value
 from ..utils.logging import get_logger
@@ -619,7 +620,12 @@ async def root(request: Request) -> HTMLResponse:
     return templates.TemplateResponse(
         request,
         "gallery_modern.html",
-        {"title": "Lumira — AI Art Gallery"},
+        {
+            "title": "Lumira — AI Art Gallery",
+            # Server-rendered default so the presence line is never blank
+            # before (or without) the /api/lumira/state fetch; JS refines it.
+            "initial_mood": normalize_mood(None),
+        },
     )
 
 
