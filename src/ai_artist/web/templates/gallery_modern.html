@@ -1962,11 +1962,6 @@
           font-size: 14px;
         }
 
-        .header-action-btn {
-          display: none !important;
-        }
-
-
         .logo-subtitle {
           display: none;
         }
@@ -3260,6 +3255,49 @@
         color: color-mix(in oklab, var(--accent) 55%, var(--text-main));
       }
       body:has(.empty-wall) .controls { display: none; }
+
+      /* Mobile header menu: the Shortcuts and Templates buttons used to be
+         hidden below 768px with no replacement. On desktop the wrapper is
+         transparent to layout; on mobile a toggle reveals it. */
+      .header-menu { display: contents; }
+      .header-menu-btn { display: none; }
+      @media (max-width: 768px) {
+        .header-menu-btn {
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          gap: 8px;
+          min-width: 44px;
+          min-height: 44px;
+          padding: 0 14px;
+          background: none;
+          border: 1px solid var(--border);
+          border-radius: 8px;
+          color: var(--text-main);
+          font: inherit;
+          font-size: 14px;
+          font-weight: 600;
+          cursor: pointer;
+        }
+        .header-menu-btn svg { width: 20px; height: 20px; }
+        .header-menu {
+          display: none;
+          flex-direction: column;
+          gap: 4px;
+          width: 100%;
+          order: 10;
+        }
+        .header-menu.is-open { display: flex; }
+        .header-menu .header-action-btn {
+          display: flex;
+          min-height: 44px;
+          width: 100%;
+          margin: 0;
+          padding: 8px 12px;
+        }
+        .header-studio-link { min-height: 44px; margin-left: 0; }
+        .stats { justify-content: flex-end; }
+      }
     </style>
   </head>
   <body>
@@ -3308,6 +3346,21 @@
             <div class="stat-value" id="total-prompts">0</div>
             <div class="stat-label">Themes</div>
           </div>
+          <button
+            type="button"
+            class="header-menu-btn"
+            id="header-menu-btn"
+            aria-label="Menu"
+            aria-expanded="false"
+            aria-controls="header-menu"
+          >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+              <line x1="4" y1="7" x2="20" y2="7"></line>
+              <line x1="4" y1="12" x2="20" y2="12"></line>
+              <line x1="4" y1="17" x2="20" y2="17"></line>
+            </svg>
+          </button>
+          <div class="header-menu" id="header-menu">
           <button class="header-action-btn" data-action="showShortcutsModal">
             <svg
               width="18"
@@ -3352,6 +3405,7 @@
             </svg>
             Templates
           </button>
+          </div>
           <a href="/lumira" class="header-studio-link">
             <svg
               width="18"
@@ -7316,6 +7370,37 @@
       setInterval(function() {
         wsConnection.send(JSON.stringify({ type: "ping" }));
       }, 30000);
+
+      // Mobile header menu: toggle, Escape closes and returns focus.
+      (function () {
+        var btn = document.getElementById("header-menu-btn");
+        var menu = document.getElementById("header-menu");
+        if (!btn || !menu) return;
+        function setOpen(open, refocus) {
+          menu.classList.toggle("is-open", open);
+          btn.setAttribute("aria-expanded", open ? "true" : "false");
+          if (!open && refocus) btn.focus();
+        }
+        btn.addEventListener("click", function () {
+          var open = !menu.classList.contains("is-open");
+          setOpen(open, false);
+          if (open) {
+            var first = menu.querySelector("button, a");
+            if (first) first.focus();
+          }
+        });
+        menu.addEventListener("click", function (e) {
+          if (e.target.closest("button, a")) setOpen(false, false);
+        });
+        document.addEventListener("keydown", function (e) {
+          if (e.key === "Escape" && menu.classList.contains("is-open")) {
+            setOpen(false, true);
+          }
+        });
+        document.addEventListener("click", function (e) {
+          if (!menu.contains(e.target) && !btn.contains(e.target)) setOpen(false, false);
+        });
+      })();
 
       // ===== AWWWARDS: Page loader =====
       (function () {
