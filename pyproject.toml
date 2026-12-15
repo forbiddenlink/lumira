@@ -89,7 +89,7 @@ aesthetics = [
     "transformers>=5.5.0,<6.0.0",
 ]
 monitoring = [
-    "sentry-sdk[fastapi]>=2.0.0",
+    "sentry-sdk[fastapi]>=2.0.0,<3",
     "prometheus-client>=0.20.0",
 ]
 flux = [

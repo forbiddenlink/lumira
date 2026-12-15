@@ -67,6 +67,15 @@ jobs:
         uv venv --python 3.14 .gvenv
         uv pip install --python .gvenv -r requirements-gallery.txt
 
+    - name: Sentry initializes against the Railway dependency set
+      env:
+        PYTHONPATH: src
+      run: |
+        .gvenv/bin/python - <<'PY'
+        from ai_artist.monitoring.sentry import init_sentry
+        assert init_sentry(dsn="https://public@o0.ingest.invalid/0", environment="ci"), "init_sentry failed"
+        PY
+
     - name: Boot and probe /health
       env:
         PYTHONPATH: src

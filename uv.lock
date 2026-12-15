@@ -1858,7 +1858,7 @@ requires-dist = [
     { name = "safetensors", specifier = ">=0.4.0" },
     { name = "scipy", marker = "extra == 'agiqa'", specifier = ">=1.12.0" },
     { name = "sentencepiece", marker = "extra == 'flux'", specifier = ">=0.2.0" },
-    { name = "sentry-sdk", extras = ["fastapi"], marker = "extra == 'monitoring'", specifier = ">=2.0.0" },
+    { name = "sentry-sdk", extras = ["fastapi"], marker = "extra == 'monitoring'", specifier = ">=2.0.0,<3" },
     { name = "simple-aesthetics-predictor", marker = "extra == 'aesthetics'", specifier = ">=0.1.2" },
     { name = "slowapi", specifier = ">=0.1.9,<0.2.0" },
     { name = "sqlalchemy", specifier = ">=2.0.0" },
