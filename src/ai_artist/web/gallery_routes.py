@@ -271,6 +271,22 @@ def _resolve_image_for_publish(
     return cast(GeneratedImage, image)
 
 
+def _mood_is(mood: str) -> Any:
+    """SQL condition: the artwork was made in ``mood`` (portable JSON lookup)."""
+    return GeneratedImage.generation_params["mood"].as_string() == mood
+
+
+def _has_tag(tag: str) -> Any:
+    """SQL condition: ``tag`` is one whole element of the JSON ``tags`` array.
+
+    Matches the quoted JSON string, so "abstract" does not match "abstractionist".
+    """
+    needle = (
+        json.dumps(tag).replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    )
+    return GeneratedImage.tags.cast(String).like(f"%{needle}%", escape="\\")
+
+
 def _as_str_list(value: Any) -> list[str]:
     """Convert unknown JSON-like value to a list of strings."""
     if not isinstance(value, list):
@@ -337,14 +353,14 @@ def list_public_images(
 
     # Apply filters
     if tag:
-        query = query.filter(GeneratedImage.tags.contains([tag]))
+        query = query.filter(_has_tag(tag))
     if mood:
-        query = query.filter(GeneratedImage.generation_params["mood"].astext == mood)
+        query = query.filter(_mood_is(mood))
     if search:
         query = query.filter(
             or_(
                 GeneratedImage.prompt.ilike(f"%{search}%"),
-                GeneratedImage.tags.contains([search]),
+                _has_tag(search),
             )
         )
 
@@ -1068,11 +1084,7 @@ def advanced_search(
 
     # Mood filter (search in generation_params JSON)
     if filters.mood:
-        # This is a simplification - actual implementation depends on DB JSON support
-        query = query.filter(
-            func.json_extract(GeneratedImage.generation_params, "$.mood")
-            == filters.mood
-        )
+        query = query.filter(_mood_is(filters.mood))
         filters_applied["mood"] = filters.mood
 
     # Score filter
