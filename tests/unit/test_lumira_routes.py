@@ -763,3 +763,21 @@ async def test_maybe_retry_allow_repeat_does_not_retry_remix(monkeypatch):
     generator.generate.assert_not_called()
     assert images[0] is first
     assert record["iterations"] == 0
+
+
+def test_try_score_image_returns_none_without_clip(monkeypatch):
+    """Without CLIP the curator's 0.5 placeholder must not count as a real score.
+
+    Production (gallery build) has no CLIP. Treating the placeholder as a score
+    put every piece below the keep bar and paid for a second generation.
+    """
+    from PIL import Image
+
+    import ai_artist.web.lumira_routes as routes
+    from ai_artist.curation.curator import ImageCurator
+
+    monkeypatch.setattr(ImageCurator, "_load_clip", lambda self: False)
+    monkeypatch.setattr(routes, "_image_curator", None)
+
+    image = Image.new("RGB", (4, 4), "navy")
+    assert routes._try_score_image(image, "a lone bare tree") is None  # nosec B101
