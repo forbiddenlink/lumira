@@ -65,6 +65,8 @@ def test_unfiltered_lists_all_public(client):
 
 def test_search_param_matches_whole_tag(client):
     assert _names(client.get("/api/gallery/public?search=portrait")) == {"b.png"}
+    # Second element of a multi-tag array: JSON .contains missed this on SQLite.
+    assert _names(client.get("/api/gallery/public?search=ocean")) == {"a.png"}
 
 
 def test_tag_with_like_wildcards_is_literal(client):
