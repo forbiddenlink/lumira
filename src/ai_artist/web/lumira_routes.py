@@ -475,6 +475,8 @@ def _try_score_image(image: Image.Image, prompt: str) -> float | None:
 
                 cfg = _lc()
                 _image_curator = ImageCurator(device=cfg.model.device)
+            if not _image_curator.is_available():
+                return None
             metrics = _image_curator.evaluate(image, prompt)
             return round(float(metrics.overall_score), 4)
         except Exception:

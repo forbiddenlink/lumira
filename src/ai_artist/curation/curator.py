@@ -114,6 +114,10 @@ class ImageCurator:
                 return False
         return True
 
+    def is_available(self) -> bool:
+        """True when CLIP is loaded, so ``evaluate`` returns real scores."""
+        return self.model is not None or self._load_clip()
+
     def _load_aesthetic_model(self) -> bool:
         """Lazy load LAION aesthetic predictor model.
 
