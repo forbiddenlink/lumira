@@ -68,3 +68,23 @@ async def test_scoring_failure_is_logged_not_raised(db, monkeypatch):
 
     monkeypatch.setattr(lumira_routes, "_score_image", boom)
     assert await _save() is None
+
+
+def test_every_studio_save_records_mood_for_the_gallery_filter():
+    """Both gallery mood filters read generation_params["mood"]; a caller that
+    leaves it out makes its pieces invisible to ?mood=."""
+    import ast
+    import inspect
+
+    tree = ast.parse(inspect.getsource(lumira_routes))
+    calls = [
+        node
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call)
+        and getattr(node.func, "id", None) == "_save_studio_artwork"
+    ]
+    assert len(calls) == 3
+    for call in calls:
+        params = next(k.value for k in call.keywords if k.arg == "generation_params")
+        keys = {k.value for k in params.keys if isinstance(k, ast.Constant)}
+        assert "mood" in keys, f"call at line {call.lineno} omits mood"
