@@ -935,19 +935,6 @@ async def classic_gallery(request: Request) -> HTMLResponse:
     )
 
 
-@app.get("/test/websocket", response_class=HTMLResponse, tags=["pages"])
-async def test_websocket(request: Request) -> HTMLResponse:
-    """Serve WebSocket test page — debug builds only."""
-    config = get_web_config()
-    if not getattr(config, "debug", False):
-        raise HTTPException(status_code=404, detail="Not found")
-    return templates.TemplateResponse(
-        request,
-        "test_websocket.html",
-        {"title": "WebSocket Test"},
-    )
-
-
 @app.get("/api/auth-mode", tags=["health"])
 async def auth_mode() -> dict[str, Any]:
     """Report whether generation requires a key, and whether it can run at all.
