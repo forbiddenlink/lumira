@@ -26,21 +26,10 @@ python -m ai_artist.web.app
 
 The server will start on `http://localhost:8000`
 
-### 2. Open the Test Interface
+### 2. Watch a generation
 
-Navigate to: **<http://localhost:8000/test/websocket>**
-
-### 3. Test Generation
-
-1. The WebSocket should auto-connect (green status)
-2. Adjust the generation parameters:
-   - Prompt: Describe what you want to generate
-   - Negative Prompt: What to avoid
-   - Inference Steps: 10-100 (more = better quality, slower)
-   - Guidance Scale: 1-20 (how closely to follow prompt)
-3. Click "Generate Artwork"
-4. Watch the progress bar update in real-time!
-5. When complete, images will appear below
+Open the studio at **<http://localhost:8000/lumira>** and start a piece. It
+subscribes to `/ws` and shows progress as the generation runs.
 
 ## API Usage
 
@@ -194,7 +183,6 @@ async def my_websocket(websocket: WebSocket):
 - **src/ai_artist/web/websocket.py** - Connection manager (NEW)
 - **src/ai_artist/web/app.py** - WebSocket endpoint & generation API
 - **src/ai_artist/core/generator.py** - Progress callback integration
-- **src/ai_artist/web/templates/test_websocket.html** - Test UI (NEW)
 
 ## Troubleshooting
 
