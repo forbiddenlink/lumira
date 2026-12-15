@@ -57,6 +57,51 @@ async def _run_in_thread(func: Any, /, *args: Any, **kwargs: Any) -> Any:
     return await asyncio.to_thread(func, *args, **kwargs)
 
 
+async def _save_studio_artwork(
+    *,
+    save_path: Path,
+    image: Image.Image,
+    prompt: str,
+    negative_prompt: str | None,
+    model_id: str,
+    generation_params: dict[str, Any],
+    tags: list[str],
+    created_at: datetime,
+) -> tuple[int, float | None] | None:
+    """Insert the DB row for a finished studio piece.
+
+    Returns ``(row id, final score)``, or ``None`` when the insert fails. A
+    failure is logged, never raised: the image and its sidecar are already on
+    disk, so the piece still exists.
+    """
+    from ..db.session import get_session_factory
+
+    try:
+        with get_session_factory()() as db_session:
+            db_image = GeneratedImage(
+                filename=str(save_path),
+                prompt=prompt,
+                negative_prompt=negative_prompt,
+                # status is the pipeline state, not the mood -- writing the
+                # mood here made "how many are curated" unanswerable.
+                # Mood lives in generation_params + tags.
+                status="curated",
+                seed=None,
+                model_id=model_id,
+                generation_params=generation_params,
+                final_score=await _run_in_thread(_score_image, image, prompt),
+                tags=tags,
+                created_at=created_at,
+            )
+            db_session.add(db_image)
+            db_session.commit()
+            logger.info("image_saved_to_database", id=db_image.id)
+            return int(db_image.id), db_image.final_score
+    except Exception as db_error:
+        logger.error("database_save_failed", error=str(db_error))
+        return None
+
+
 def _progress_callback(
     *,
     session_id: str,
@@ -1693,7 +1738,6 @@ async def create_artwork(
         # Start background generation
         async def generate_task() -> None:
             generator = None
-            from ..db.session import get_session_factory
 
             try:
                 config_path = Path("config/config.yaml")
@@ -1894,66 +1938,43 @@ async def create_artwork(
                     image_url = f"/api/images/file/{now.strftime('%Y/%m/%d')}/archive/{filename}"
 
                     # Save to database
-                    try:
-                        session_factory = get_session_factory()
-                        if session_factory:
-                            with session_factory() as db_session:
-                                db_image = GeneratedImage(
-                                    filename=str(save_path),
-                                    prompt=work_prompt,
-                                    negative_prompt=negative_prompt,
-                                    # status is the pipeline state, not the
-                                    # mood -- writing the mood here made
-                                    # "how many are curated" unanswerable.
-                                    # Mood lives in generation_params + tags.
-                                    status="curated",
-                                    seed=None,
-                                    model_id=config.model.base_model,
-                                    generation_params={
-                                        "width": 768,
-                                        "height": 768,
-                                        "steps": num_steps,
-                                        "guidance_scale": guidance,
-                                        "subject": subject,
-                                        "style": style,
-                                        "mood": mood.value,
-                                        "reasoning": intent.reasoning,
-                                        "studio_session": session_record,
-                                    },
-                                    final_score=await _run_in_thread(
-                                        _score_image, images[0], work_prompt
-                                    ),
-                                    tags=[mood.value, subject, style],
-                                    created_at=now,
-                                )
-                                db_session.add(db_image)
-                                db_session.commit()
-                                logger.info("image_saved_to_database", id=db_image.id)
+                    saved = await _save_studio_artwork(
+                        save_path=save_path,
+                        image=images[0],
+                        prompt=work_prompt,
+                        negative_prompt=negative_prompt,
+                        model_id=config.model.base_model,
+                        generation_params={
+                            "width": 768,
+                            "height": 768,
+                            "steps": num_steps,
+                            "guidance_scale": guidance,
+                            "subject": subject,
+                            "style": style,
+                            "mood": mood.value,
+                            "reasoning": intent.reasoning,
+                            "studio_session": session_record,
+                        },
+                        tags=[mood.value, subject, style],
+                        created_at=now,
+                    )
+                    if saved:
+                        # Add to vector memory for semantic search
+                        row_id, final_score = saved
+                        try:
+                            from ..personality.vector_memory import get_vector_memory
 
-                                # Add to vector memory for semantic search
-                                try:
-                                    from ..personality.vector_memory import (
-                                        get_vector_memory,
-                                    )
-
-                                    vector_mem = get_vector_memory()
-                                    vector_mem.add_creation(
-                                        creation_id=str(db_image.id),
-                                        prompt=work_prompt,
-                                        subject=subject,
-                                        style=style,
-                                        mood=mood.value,
-                                        reasoning=intent.reasoning,
-                                        quality_score=db_image.final_score or 0.8,
-                                    )
-                                except Exception as vec_err:
-                                    logger.debug(
-                                        "vector_memory_add_failed", error=str(vec_err)
-                                    )
-                        else:
-                            logger.warning("database_not_configured_skipping_db_save")
-                    except Exception as db_error:
-                        logger.error("database_save_failed", error=str(db_error))
+                            get_vector_memory().add_creation(
+                                creation_id=str(row_id),
+                                prompt=work_prompt,
+                                subject=subject,
+                                style=style,
+                                mood=mood.value,
+                                reasoning=intent.reasoning,
+                                quality_score=final_score or 0.8,
+                            )
+                        except Exception as vec_err:
+                            logger.debug("vector_memory_add_failed", error=str(vec_err))
 
                     # Do NOT auto-like creations — that pollutes the taste bandit.
                     # Real likes come from gallery /api/feedback/submit.
@@ -2292,7 +2313,6 @@ async def user_request_creation(
         # Start background generation (reuses same pattern as /create)
         async def generate_task() -> None:
             generator = None
-            from ..db.session import get_session_factory
 
             try:
                 config_path = Path("config/config.yaml")
@@ -2455,40 +2475,24 @@ async def user_request_creation(
 
                     image_url = f"/api/images/file/{now.strftime('%Y/%m/%d')}/archive/{filename}"
 
-                    try:
-                        session_factory = get_session_factory()
-                        if session_factory:
-                            with session_factory() as db_session:
-                                db_image = GeneratedImage(
-                                    filename=str(save_path),
-                                    prompt=prompt,
-                                    negative_prompt=negative_prompt,
-                                    # status is the pipeline state, not the
-                                    # mood -- writing the mood here made
-                                    # "how many are curated" unanswerable.
-                                    # Mood lives in generation_params + tags.
-                                    status="curated",
-                                    seed=None,
-                                    model_id=config.model.base_model,
-                                    generation_params={
-                                        "width": 768,
-                                        "height": 768,
-                                        "steps": num_steps,
-                                        "guidance_scale": guidance,
-                                        "subject": subject,
-                                        "style": style,
-                                        "user_request": body.prompt,
-                                    },
-                                    final_score=await _run_in_thread(
-                                        _score_image, images[0], prompt
-                                    ),
-                                    tags=[mood.value, subject, style, "user_request"],
-                                    created_at=now,
-                                )
-                                db_session.add(db_image)
-                                db_session.commit()
-                    except Exception as db_error:
-                        logger.error("database_save_failed", error=str(db_error))
+                    await _save_studio_artwork(
+                        save_path=save_path,
+                        image=images[0],
+                        prompt=prompt,
+                        negative_prompt=negative_prompt,
+                        model_id=config.model.base_model,
+                        generation_params={
+                            "width": 768,
+                            "height": 768,
+                            "steps": num_steps,
+                            "guidance_scale": guidance,
+                            "subject": subject,
+                            "style": style,
+                            "user_request": body.prompt,
+                        },
+                        tags=[mood.value, subject, style, "user_request"],
+                        created_at=now,
+                    )
 
                     # Taste learning waits for real user feedback (gallery love/like).
 
@@ -3987,7 +3991,6 @@ async def create_with_reference(
         # Background generation with reference
         async def generate_task() -> None:
             generator = None
-            from ..db.session import get_session_factory
 
             try:
                 config_path = Path("config/config.yaml")
@@ -4065,41 +4068,25 @@ async def create_with_reference(
 
                     image_url = f"/api/images/file/{now.strftime('%Y/%m/%d')}/archive/{filename}"
 
-                    try:
-                        session_factory = get_session_factory()
-                        if session_factory:
-                            with session_factory() as db_session:
-                                db_image = GeneratedImage(
-                                    filename=str(save_path),
-                                    prompt=prompt,
-                                    negative_prompt=negative_prompt,
-                                    # status is the pipeline state, not the
-                                    # mood -- writing the mood here made
-                                    # "how many are curated" unanswerable.
-                                    # Mood lives in generation_params + tags.
-                                    status="curated",
-                                    seed=None,
-                                    model_id=config.model.base_model,
-                                    generation_params={
-                                        "width": 768,
-                                        "height": 768,
-                                        "steps": 30,
-                                        "guidance_scale": 7.5,
-                                        "subject": subject,
-                                        "style": style,
-                                        "reference_id": body.reference_id,
-                                        "ip_adapter_scale": body.ip_adapter_scale,
-                                    },
-                                    final_score=await _run_in_thread(
-                                        _score_image, images[0], prompt
-                                    ),
-                                    tags=[mood.value, subject, style, "reference"],
-                                    created_at=now,
-                                )
-                                db_session.add(db_image)
-                                db_session.commit()
-                    except Exception as db_error:
-                        logger.error("database_save_failed", error=str(db_error))
+                    await _save_studio_artwork(
+                        save_path=save_path,
+                        image=images[0],
+                        prompt=prompt,
+                        negative_prompt=negative_prompt,
+                        model_id=config.model.base_model,
+                        generation_params={
+                            "width": 768,
+                            "height": 768,
+                            "steps": 30,
+                            "guidance_scale": 7.5,
+                            "subject": subject,
+                            "style": style,
+                            "reference_id": body.reference_id,
+                            "ip_adapter_scale": body.ip_adapter_scale,
+                        },
+                        tags=[mood.value, subject, style, "reference"],
+                        created_at=now,
+                    )
 
                     mood_system.update_mood()
 
