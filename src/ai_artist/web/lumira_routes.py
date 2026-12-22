@@ -1424,7 +1424,7 @@ async def suggest_prompt(
             client = anthropic.Anthropic(api_key=api_key)
             response = guarded_messages_create(
                 client,
-                model="claude-sonnet-5-5",
+                model="claude-sonnet-5-6",
                 max_tokens=1024,
                 output_config={"effort": "low"},
                 messages=[

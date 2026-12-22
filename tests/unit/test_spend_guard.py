@@ -268,7 +268,7 @@ def test_parse_goes_through_the_same_budget_guard(sg):
 def test_sonnet_5_5_is_costed_at_its_own_rate(sg):
     # $2 / $10 per million tokens; unknown models keep the conservative default.
     assert sg.estimate_llm_cost_usd(
-        1_000_000, 1_000_000, "claude-sonnet-5-5"
+        1_000_000, 1_000_000, "claude-sonnet-5-6"
     ) == pytest.approx(12.0)
     assert sg.estimate_llm_cost_usd(
         1_000_000, 1_000_000, "some-other-model"

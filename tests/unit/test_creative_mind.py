@@ -321,7 +321,7 @@ async def test_llm_decide_requests_schema_and_maps_fields():
     intent = await cm._llm_decide({})
     kwargs = client.messages.parse.call_args.kwargs
     assert kwargs["output_format"] is _LLMIntent
-    assert kwargs["model"] == "claude-sonnet-5-5"
+    assert kwargs["model"] == "claude-sonnet-5-6"
     assert "Respond with JSON" not in kwargs["messages"][0]["content"]
     client.messages.create.assert_not_called()
     for field, value in _LLM_FIELDS.items():
