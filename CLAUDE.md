@@ -9,7 +9,7 @@ deploys to Railway (`.railway/railway.ts`, Infrastructure as Code).
 ## Stack
 
 - Python >=3.11, package manager `uv` (`uv.lock`); `pip install -e .` also works
-- FastAPI (`>=0.115.0,<0.142.0`) + Uvicorn; SQLAlchemy 2 + Alembic; SQLite (WAL mode)
+- FastAPI (range in `pyproject.toml`) + Uvicorn; SQLAlchemy 2 + Alembic; SQLite (WAL mode)
 - Pydantic V2 + pydantic-settings for config (`.env` support, nested delimiter `__`)
 - Local generation: torch, diffusers, transformers, accelerate, peft (SDXL, FLUX)
 - Cloud generation: Replicate API, Spiral; `anthropic` SDK; `chromadb` (vector memory)
@@ -99,8 +99,8 @@ web/API only, no DB, no generation).
 - structlog throughout (`get_logger(__name__)`); gallery manager via `dependencies.py`
   (`GalleryManagerDep`); DB sessions via `db/session.py` (`get_db`)
 - Formatting: Black (line-length 88), Ruff (`select = ["E","W","F","I","B","C4","UP","SIM"]`,
-  ignores `E501`/`B008`/`UP042`; `web/app.py` also ignores `E402`), isort (black profile)
-- Pre-commit: Black, Ruff, isort, mypy, bandit, pip-audit, markdownlint
+  ignores `E501`/`B008`/`UP042`; `web/app.py` also ignores `E402`); Ruff `I` sorts imports
+- Pre-commit: Black, Ruff, mypy (`src/` only, like CI), bandit, pip-audit, markdownlint
 - Commits: Conventional commits; branches: `feature/`, `fix/`, `docs/`, `refactor/`, `test/`
 - `src/` layout (`[tool.setuptools] package-dir`)
 - Before editing any UI/template: read `design-system.txt` (CSS custom-property token index for
