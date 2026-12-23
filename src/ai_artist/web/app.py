@@ -817,6 +817,14 @@ Llms-Txt: {base_url}/llms.txt
     return PlainTextResponse(content=robots_content, media_type="text/plain")
 
 
+@app.get(
+    "/googlef30e6c575c816cfc.html", response_class=HTMLResponse, include_in_schema=False
+)
+async def google_site_verification() -> HTMLResponse:
+    """Prove site ownership to Google Search Console. The token is public."""
+    return HTMLResponse("google-site-verification: googlef30e6c575c816cfc.html")
+
+
 @app.get("/llms.txt", response_class=PlainTextResponse, tags=["pages"])
 async def llms_txt(request: Request) -> PlainTextResponse:
     """Machine-readable site summary for AI crawlers and assistants."""
