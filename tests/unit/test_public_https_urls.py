@@ -41,3 +41,9 @@ def test_home_canonical_and_og_use_https_on_public_host(prod_client):
 def test_localhost_stays_http(local_client):
     body = local_client.get("/sitemap.xml").text
     assert "<loc>http://localhost:8000/</loc>" in body
+
+
+def test_google_search_console_file_is_served_at_the_root(prod_client):
+    response = prod_client.get("/googlef30e6c575c816cfc.html")
+    assert response.status_code == 200
+    assert response.text == "google-site-verification: googlef30e6c575c816cfc.html"
