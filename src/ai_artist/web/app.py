@@ -1134,7 +1134,7 @@ def list_images(
                 results = [
                     r
                     for r in results
-                    if (r.metadata.get("mood", "").lower() == mood.lower())
+                    if (r.metadata.get("mood") or "").lower() == mood.lower()
                 ]
             total_valid = len(results)
             paginated = results[offset : offset + limit]
@@ -1148,8 +1148,12 @@ def list_images(
             )
             return paginated
     except Exception as db_err:
-        logger.warning("db_list_images_failed_using_filesystem", error=str(db_err))
-    # --- Filesystem fallback ---
+        # The files cannot say which works were rejected, so do not list them.
+        logger.error("db_list_images_failed", error=str(db_err))
+        raise HTTPException(
+            status_code=503, detail="The gallery is unavailable"
+        ) from db_err
+    # --- Filesystem fallback (the table is empty) ---
 
     # Get image paths
     image_paths = gallery_manager.list_images(featured_only=bool(featured))

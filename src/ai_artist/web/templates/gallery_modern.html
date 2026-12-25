@@ -6268,7 +6268,7 @@
         if (filteredImages.length === 0) {
           if (currentViewMode === 'mood' && currentMoodFilter) {
             gallery.innerHTML =
-              `<div class="empty-state"><h2>Lumira hasn't explored ${currentMoodFilter} much yet</h2><p>Moods shift often. Check back soon.</p><div class="empty-actions"><button type="button" class="empty-btn empty-btn-secondary" data-action="filterByMood" data-arg="">Show All Moods</button></div></div>`;
+              `<div class="empty-state"><h2>Lumira hasn't explored ${escapeHtml(currentMoodFilter)} much yet</h2><p>Moods shift often. Check back soon.</p><div class="empty-actions"><button type="button" class="empty-btn empty-btn-secondary" data-action="filterByMood" data-arg="">Show All Moods</button></div></div>`;
           } else if (currentViewMode === 'picks' && allImages.length === 0) {
             gallery.innerHTML =
               '<div class="empty-state"><h2>Lumira is still developing her artistic voice</h2><p>Browse her recent work instead.</p><div class="empty-actions"><button type="button" class="empty-btn empty-btn-primary" data-action="switchViewMode" data-arg="recent">View Recent</button></div></div>';
@@ -7116,7 +7116,7 @@
         if (urlView === 'exhibitions') switchViewMode('exhibitions');
       }
       const urlMood = urlParams.get('mood');
-      if (urlMood) {
+      if (urlMood && Object.hasOwn(MOOD_COLORS, urlMood)) {
         currentMoodFilter = urlMood;
         document.querySelectorAll('.mood-pill').forEach(p => {
           p.classList.toggle('active', p.dataset.moodFilter === urlMood);

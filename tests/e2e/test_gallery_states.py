@@ -101,6 +101,16 @@ def test_a_visitor_can_only_share_what_is_published(page: Page, base_url: str):
     expect(share).not_to_have_css("display", "none")
 
 
+def test_a_mood_in_the_link_cannot_add_markup(page: Page, base_url: str):
+    page.route("**/api/images?*", lambda route: route.fulfill(json=[]))
+    page.goto(
+        f"{base_url}/?view=mood&mood=%3Cb%20id%3Dinjected%3Ex%3C/b%3E",
+        wait_until="load",
+    )
+    expect(page.locator("#gallery .empty-state, #gallery .empty-wall")).to_be_visible()
+    expect(page.locator("#injected")).to_have_count(0)
+
+
 def test_the_owner_keeps_the_tools(page: Page, base_url: str):
     page.add_init_script("sessionStorage.setItem('lumira_api_key', 'e2e-key')")
     _open_with_auth(page, base_url)

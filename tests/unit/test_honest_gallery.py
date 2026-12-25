@@ -88,6 +88,24 @@ def test_rejected_work_is_not_listed(studio):
     assert [i["filename"] for i in client.get("/api/images").json()] == ["kept.png"]
 
 
+def test_the_mood_filter_copes_with_a_work_that_has_no_mood(studio):
+    client, add = studio
+    add("calm.png", {"prompt": PROMPT}, generation_params={"mood": "serene"})
+    add("moodless.png", {"prompt": PROMPT})
+
+    listed = client.get("/api/images?mood=serene").json()
+    assert [i["filename"] for i in listed] == ["calm.png"]
+
+
+def test_a_database_error_does_not_list_rejected_work(studio):
+    client, add = studio
+    add("weak.png", {"prompt": PROMPT}, status="rejected")
+
+    with patch("ai_artist.db.session.get_db", side_effect=RuntimeError("down")):
+        response = client.get("/api/images")
+    assert response.status_code == 503
+
+
 def test_old_rows_are_credited_from_the_sidecar(studio):
     client, add = studio
     add("old.png", sidecar={"metadata": {"model": "fal-ai/flux-2"}})
