@@ -451,15 +451,17 @@ uv lock
 pnpm update
 ```
 
-### Known Advisory Status (2026-06)
+### Known Advisory Status (2026-12)
 
 | Package | Severity | Lumira exposure | Mitigation |
 |---------|----------|-----------------|------------|
 | **chromadb** | Critical (CVE-2026-45829) | **Low** — we use `PersistentClient` (embedded, no HTTP API) | Do **not** run ChromaDB's Python FastAPI server on a public port. No upstream patch as of 1.5.9. |
+| **orjson** | Critical (GHSA-x24x-6cph-g679), High (GHSA-8w9h-qcf8-jg86), Medium (GHSA-xx49-6mph-j9xm) | **Not reached**: a `chromadb` dependency, used only by its HTTP client and FastAPI server. `PersistentClient` add, query and get calls make no `orjson` call | Keep ChromaDB embedded. No upstream patch as of 3.13.0; upgrade when one ships. |
+| **pillow** | Medium (GHSA-rr9w-vmjp-9cg9) | **Not reached**: the flaw is in `ImageMath`, which Lumira does not use | Do not add `ImageMath` divide or modulo on untrusted images. No upstream patch as of 13.0.0. |
 | **transformers** | Medium (Trainer RCE) | **Not affected** — CLIP inference only; no `Trainer` with untrusted checkpoints | Pinned to 4.57.x; blocked from 5.x by `simple-aesthetics-predictor` |
 | **torch** | Low (`torch.jit.script`) | **Low** — Lumira does not expose JIT scripting to users | Bumped to ≥2.12.1 |
 
-Dependabot may still flag chromadb/transformers until upstream patches ship or alerts are dismissed with documented rationale.
+Dependabot may still flag chromadb/orjson/pillow/transformers until upstream patches ship or alerts are dismissed with documented rationale.
 
 ### WebSocket Hardening
 
