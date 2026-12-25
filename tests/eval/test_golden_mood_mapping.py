@@ -1,7 +1,7 @@
 """Eval-regression golden set for the deterministic mood -> generation-params mapping.
 
-Pins ``get_mood_color_palette`` / ``get_mood_style_preferences`` (pure dict
-lookups, no randomness) and ``StyleAxes.from_mood`` (deterministic once
+Pins ``get_mood_color_palette`` (a pure dict lookup) and
+``get_mood_style_preferences`` / ``StyleAxes.from_mood`` (deterministic once
 seeded) against fixed input -> expected output. No model or network calls;
 runs in the fast suite.
 """
@@ -48,21 +48,25 @@ class TestMoodColorPaletteGolden:
 
 
 class TestMoodStylePreferencesGolden:
-    """get_mood_style_preferences is a pure lookup -- no randomness involved."""
+    """A lookup, except the composition, which is drawn from the mood's own list."""
 
     def test_bold_style_preferences_golden_case(self):
         prefs = get_mood_style_preferences(Mood.BOLD)
 
+        composition = prefs.pop("composition")
+        assert composition in prefs["compositions"]
         assert prefs == {
             "preferred_styles": ["heroic realism", "high contrast", "art deco"],
             "preferred_lighting": ["dramatic", "rim light", "golden"],
             "preferred_techniques": ["palette knife", "bold brushwork", "linocut"],
-            "composition": "symmetric",
+            "compositions": ["monumental low-angle", "symmetric", "cropped close"],
         }
 
     def test_style_preferences_lookup_is_stable(self):
-        """Same input yields the same output on repeated calls."""
+        """Same input + same RNG seed yields the same preferences."""
+        random.seed(42)
         first = get_mood_style_preferences(Mood.PLAYFUL)
+        random.seed(42)
         second = get_mood_style_preferences(Mood.PLAYFUL)
 
         assert first == second

@@ -123,7 +123,8 @@ def test_a_late_refusal_leaves_the_next_show_alone(program):
     second = program.open(_proposal("Second"))
     program.refuse(show_id=first.show_id, image_url="/r.webp", title="", reason="Flat.")
     program.drop_angle(show_id=first.show_id, angle="one")
-    assert program.close(show_id=first.show_id, closing_note="again") is None
+    closed_again = program.close(show_id=first.show_id, closing_note="again")
+    assert closed_again is None
     assert second.angles == ["one", "two", "three"]
     assert second.refused == []
     assert program.past()[0].refused[0].reason == "Flat."

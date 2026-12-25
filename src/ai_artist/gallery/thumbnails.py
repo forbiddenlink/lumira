@@ -17,9 +17,22 @@ def thumb_url(relative_path: str | Path, width: int = THUMB_WIDTHS[0]) -> str:
 
 
 def _thumb_path(source: Path, gallery_root: Path, width: int) -> Path:
-    root = gallery_root.resolve()
-    relative = source.resolve().relative_to(root)
-    return root / THUMB_DIR / str(width) / f"{relative}.webp"
+    """Where the small copy lives.
+
+    Raises:
+        ValueError: if the image or its copy would lie outside ``gallery_root``.
+    """
+    # realpath + startswith is the containment check CodeQL recognises.
+    root = os.path.realpath(gallery_root)
+    original = os.path.realpath(source)
+    if not original.startswith(root + os.sep):
+        raise ValueError("image is outside the gallery")
+    relative = original[len(root) + 1 :]
+    thumbs = os.path.join(root, THUMB_DIR, str(width))
+    target = os.path.realpath(os.path.join(thumbs, f"{relative}.webp"))
+    if not target.startswith(root + os.sep):
+        raise ValueError("small copy is outside the gallery")
+    return Path(target)
 
 
 def delete_thumbnails(source: Path, gallery_root: Path) -> None:
