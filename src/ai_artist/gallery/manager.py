@@ -21,6 +21,7 @@ from PIL import Image, PngImagePlugin
 from ..curation.curator import is_black_or_blank
 from ..export.provenance import ProvenanceManager
 from ..utils.logging import get_logger
+from .thumbnails import delete_thumbnails
 
 logger = get_logger(__name__)
 
@@ -384,6 +385,7 @@ class GalleryManager:
                     if not dry_run:
                         # Delete image file
                         img_path.unlink()
+                        delete_thumbnails(img_path, self.gallery_path)
 
                         # Delete associated metadata JSON
                         metadata_path = img_path.with_suffix(".json")

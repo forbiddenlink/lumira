@@ -278,13 +278,13 @@ class TestPortfolioCache:
 
 
 # ---------------------------------------------------------------------------
-# _score_image fallback
+# _try_score_image
 # ---------------------------------------------------------------------------
 
 
 class TestScoreImageFallback:
-    def test_returns_fallback_on_import_error(self):
-        """_score_image returns 0.8 if curator import fails."""
+    def test_returns_none_on_import_error(self):
+        """No curator means no score, never a stand-in number."""
         import ai_artist.web.lumira_routes as routes
 
         old_curator = routes._image_curator
@@ -292,13 +292,13 @@ class TestScoreImageFallback:
             routes._image_curator = None
             with patch.dict("sys.modules", {"ai_artist.curation.curator": None}):
                 img = MagicMock()
-                score = routes._score_image(img, "test prompt")
-            assert score == 0.8
+                score = routes._try_score_image(img, "test prompt")
+            assert score is None
         finally:
             routes._image_curator = old_curator
 
     def test_returns_rounded_score_from_curator(self):
-        """_score_image rounds the curator overall_score."""
+        """_try_score_image rounds the curator overall_score."""
         import ai_artist.web.lumira_routes as routes
 
         mock_metrics = MagicMock()
@@ -310,7 +310,7 @@ class TestScoreImageFallback:
         try:
             routes._image_curator = mock_curator
             img = MagicMock()
-            score = routes._score_image(img, "test")
+            score = routes._try_score_image(img, "test")
             assert score == round(0.7654321, 4)
         finally:
             routes._image_curator = old_curator

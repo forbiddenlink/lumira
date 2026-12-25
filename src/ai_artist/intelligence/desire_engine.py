@@ -25,14 +25,11 @@ import math
 import random
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from pydantic import BaseModel, Field
 
 from ..utils.logging import get_logger
-
-if TYPE_CHECKING:
-    from .narrative_engine import NarrativeEngine
 
 logger = get_logger(__name__)
 
@@ -117,8 +114,6 @@ class DesireEngine:
         ``get_recent_episodes`` / ``episodic.get_recent_episodes``).
     learner :
         AdaptiveLearner instance (or *None*).
-    narrative_engine :
-        NarrativeEngine instance (or *None*) for series continuation.
     """
 
     def __init__(
@@ -126,14 +121,12 @@ class DesireEngine:
         mood_system: Any | None = None,
         memory_system: Any | None = None,
         learner: Any | None = None,
-        narrative_engine: NarrativeEngine | None = None,
         *,
         persist: bool = True,
     ) -> None:
         self.mood_system = mood_system
         self.memory_system = memory_system
         self.learner = learner
-        self.narrative_engine = narrative_engine
         self._persist = persist
 
         # Wake with lived-in drives — not a flatline at boot. Intensities still
@@ -283,9 +276,11 @@ class DesireEngine:
             intensities={n: round(d.intensity, 3) for n, d in self.drives.items()},
         )
 
-    def get_strongest_desire(self) -> CreativeDesire:
+    def get_strongest_desire(self, among: tuple[str, ...] = ()) -> CreativeDesire:
         """Evaluate all drives and return the most compelling creative desire.
 
+        ``among`` narrows the choice to the drives a session is expressing, when
+        any of them has something to say.
         Automatically calls ``update_drives()`` first so intensities are fresh.
         """
         self.update_drives()
@@ -310,6 +305,7 @@ class DesireEngine:
 
         if not candidates:
             return self._default_desire()
+        candidates = [c for c in candidates if c.drive_name in among] or candidates
 
         # Pick the highest-urgency desire (with a small random tiebreaker)
         candidates.sort(key=lambda d: d.urgency + random.uniform(0, 0.05), reverse=True)
@@ -366,6 +362,27 @@ class DesireEngine:
             style=style,
         )
         self.save()
+
+    def express(
+        self,
+        drive_names: tuple[str, ...],
+        *,
+        subject: str | None = None,
+        style: str | None = None,
+    ) -> None:
+        """Satisfy every drive a finished session gave voice to.
+
+        With no names (a commission, or a session no drive asked for), the
+        strongest drive is satisfied. The work counts once toward novelty.
+        """
+        names = drive_names or (self.get_strongest_desire().drive_name,)
+        for index, name in enumerate(names):
+            first = index == 0
+            self.satisfy_drive(
+                name,
+                subject=subject if first else None,
+                style=style if first else None,
+            )
 
     def record_subject_usage(self, subject: str) -> None:
         """Record that a subject was used."""
@@ -704,17 +721,20 @@ class DesireEngine:
         )
 
     def _evaluate_series_continuation_drive(self) -> CreativeDesire | None:
-        """Continue an active thematic series if one exists."""
-        if not self.narrative_engine:
+        """Paint the next piece of the open exhibition, if there is one."""
+        from .exhibitions import get_exhibition_program
+
+        show = get_exhibition_program().current()
+        angle = show.next_angle if show else None
+        if show is None or angle is None:
             return None
-
-        # Get continuation desire from narrative engine
-        desire = self.narrative_engine.get_series_continuation_desire()
-        if desire is not None:
-            # The narrative engine returns a CreativeDesire with drive_name set
-            return desire
-
-        return None
+        return CreativeDesire(
+            drive_name="series_continuation",
+            subject_suggestion=angle,
+            theme=show.premise,
+            reasoning=f"'{show.title}' is still open and this piece is missing",
+            urgency=0.7,
+        )
 
     # ------------------------------------------------------------------
     # Helpers
@@ -786,7 +806,6 @@ def get_desire_engine(
     mood_system: Any | None = None,
     memory_system: Any | None = None,
     learner: Any | None = None,
-    narrative_engine: NarrativeEngine | None = None,
 ) -> DesireEngine:
     """Get or create the global DesireEngine instance."""
     global _desire_engine
@@ -795,7 +814,6 @@ def get_desire_engine(
             mood_system=mood_system,
             memory_system=memory_system,
             learner=learner,
-            narrative_engine=narrative_engine,
         )
         return _desire_engine
 
@@ -806,6 +824,4 @@ def get_desire_engine(
         _desire_engine.memory_system = memory_system
     if learner is not None:
         _desire_engine.learner = learner
-    if narrative_engine is not None and _desire_engine.narrative_engine is None:
-        _desire_engine.narrative_engine = narrative_engine
     return _desire_engine

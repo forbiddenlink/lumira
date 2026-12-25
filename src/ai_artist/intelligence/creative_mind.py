@@ -25,9 +25,15 @@ from ..core.spend_guard import (
 )
 from ..utils.logging import get_logger
 from .desire_engine import DesireEngine, get_desire_engine
-from .narrative_engine import NarrativeEngine, get_narrative_engine
+from .studio_session import drives_for_mode, overused_motifs
 
 logger = get_logger(__name__)
+
+
+def _session_drives(context: dict[str, Any]) -> tuple[str, ...]:
+    """Drives the current session expresses; empty outside a studio session."""
+    mode = context.get("session_mode")
+    return drives_for_mode(mode) if mode else ()
 
 
 class CreativeIntent(BaseModel):
@@ -123,17 +129,11 @@ class CreativeMind:
             profile = ArtisticProfile()
         self.profile = profile
 
-        # Phase 6: narrative engine for thematic series
-        self.narrative_engine: NarrativeEngine = get_narrative_engine(
-            mood_system=mood_system,
-        )
-
-        # Phase 4: internal creative drives (connected to narrative for series)
+        # Phase 4: internal creative drives
         self.desire_engine: DesireEngine = get_desire_engine(
             mood_system=mood_system,
             memory_system=memory_system,
             learner=learner,
-            narrative_engine=self.narrative_engine,
         )
 
         # Resolve API key from parameter or env
@@ -183,15 +183,13 @@ class CreativeMind:
         else:
             intent = self._fallback_decide(context)
 
-        # Apply novelty scoring to prevent repetition
-        intent = self._apply_novelty_scoring(intent)
+        # Swap out a tired subject, unless the session already chose one
+        if not context.get("seed_subject"):
+            intent = self._apply_novelty_scoring(intent)
 
-        # Satisfy the drive that most aligns with this creation
-        desire = self.desire_engine.get_strongest_desire()
-        self.desire_engine.satisfy_drive(
-            desire.drive_name,
-            subject=intent.subject,
-            style=intent.style,
+        # Satisfy the drives this session set out to express
+        self.desire_engine.express(
+            _session_drives(context), subject=intent.subject, style=intent.style
         )
 
         return intent
@@ -227,12 +225,7 @@ class CreativeMind:
             intent = self._fallback_user_request(context)
 
         # Commissioned work still satisfies a drive — she's choosing how to answer
-        desire = self.desire_engine.get_strongest_desire()
-        self.desire_engine.satisfy_drive(
-            desire.drive_name,
-            subject=intent.subject,
-            style=intent.style,
-        )
+        self.desire_engine.express((), subject=intent.subject, style=intent.style)
         return intent
 
     async def reflect_on_creation(
@@ -294,14 +287,14 @@ class CreativeMind:
             logger.warning("llm_reflection_failed", error=str(e))
             return self._fallback_reflection(prompt, quality_score)
 
-    def _build_system_prompt(self) -> str:
+    def _build_system_prompt(self, among: tuple[str, ...] = ()) -> str:
         """Build the system prompt that defines Lumira's creative personality."""
         # Get profile description for rich identity context
         profile_context = self.profile.describe_for_llm()
 
         # Phase 4: include current creative desires so the LLM factors them in
         desire_section = ""
-        desire = self.desire_engine.get_strongest_desire()
+        desire = self.desire_engine.get_strongest_desire(among)
         if desire.urgency > 0.1:
             desire_section = (
                 f"\n\nCURRENT CREATIVE DESIRE (from your {desire.drive_name} drive, "
@@ -462,6 +455,13 @@ class CreativeMind:
         if novelty_context["recent_styles"]:
             parts.append(f"styles: {', '.join(novelty_context['recent_styles'][:5])}")
 
+        resting = [] if context.get("user_request") else self.resting_motifs()
+        if resting:
+            parts.append(
+                "\nRESTING MOTIFS (you have leaned on these in most recent works; "
+                f"leave them out of this one): {', '.join(resting)}"
+            )
+
         # Additional context
         if context.get("theme"):
             parts.append(f"\nSUGGESTED THEME: {context['theme']}")
@@ -471,7 +471,24 @@ class CreativeMind:
                 "\nSESSION HYPOTHESIS "
                 f"({context['session_mode']}): {hypothesis}".rstrip()
             )
-        if context.get("seed_subject"):
+        show = context.get("show")
+        if show:
+            parts.append(
+                f"\nYOUR OPEN EXHIBITION: {show['title']}. It asks: {show['premise']}"
+            )
+            if show["hung"]:
+                parts.append(f"Already on the wall: {'; '.join(show['hung'])}")
+            parts.append(
+                f"PAINT THIS NEXT: {context['seed_subject']}. Keep that subject. "
+                "The viewpoint, light, palette and medium are yours, and must differ "
+                "from what already hangs."
+                + (
+                    f" Your inner council suggests {context['seed_style']}."
+                    if context.get("seed_style")
+                    else ""
+                )
+            )
+        elif context.get("seed_subject"):
             parts.append(
                 f"\nINNER COUNCIL SEED (honor this pull unless it contradicts mood): "
                 f"subject '{context['seed_subject']}'"
@@ -483,6 +500,18 @@ class CreativeMind:
             )
 
         return "\n".join(parts)
+
+    def resting_motifs(self) -> list[str]:
+        """Images that fill at least half of her last ten prompts."""
+        if not self.memory_system:
+            return []
+        prompts = [
+            str(details["prompt"])
+            for episode in self.memory_system.get_recent_episodes(limit=10)
+            if isinstance(details := episode.get("details"), dict)
+            and details.get("prompt")
+        ]
+        return overused_motifs(prompts)
 
     async def _llm_decide(self, context: dict[str, Any]) -> CreativeIntent:
         """Use LLM to make a genuine creative decision."""
@@ -501,7 +530,7 @@ class CreativeMind:
             }
         ]
 
-        data = self._request_intent(messages)
+        data = self._request_intent(messages, _session_drives(context))
 
         # Build generation params from mood, then refine with learner
         gen_params = self._mood_generation_params()
@@ -510,7 +539,9 @@ class CreativeMind:
 
         return CreativeIntent(**data.model_dump(), generation_params=gen_params)
 
-    def _request_intent(self, messages: list[dict[str, Any]]) -> _LLMIntent:
+    def _request_intent(
+        self, messages: list[dict[str, Any]], among: tuple[str, ...] = ()
+    ) -> _LLMIntent:
         """Ask Claude for a creative intent as a schema-validated object.
 
         Raises when no valid object comes back (refusal, truncation, API
@@ -522,7 +553,7 @@ class CreativeMind:
             model=self.model,
             max_tokens=2048,
             output_config={"effort": "low"},
-            system=self._build_system_prompt(),
+            system=self._build_system_prompt(among),
             messages=messages,
             output_format=_LLMIntent,
         )
@@ -639,7 +670,7 @@ class CreativeMind:
             subject = str(context["seed_subject"])
         else:
             # Subject selection: 40% desire-driven, 30% affinity-weighted, 15% legacy mood, 15% exploratory
-            desire = self.desire_engine.get_strongest_desire()
+            desire = self.desire_engine.get_strongest_desire(_session_drives(context))
             roll = random.random()
             if roll < 0.40 and desire.subject_suggestion:
                 subject = desire.subject_suggestion
@@ -654,7 +685,7 @@ class CreativeMind:
         if context.get("seed_style"):
             style = str(context["seed_style"])
         else:
-            desire = self.desire_engine.get_strongest_desire()
+            desire = self.desire_engine.get_strongest_desire(_session_drives(context))
             # Style selection: 35% desire-driven, 30% mood style prefs, 20% legacy mood, 15% exploratory
             roll = random.random()
             if roll < 0.35 and desire.style_suggestion:
@@ -682,8 +713,7 @@ class CreativeMind:
         prompt = (
             f"{subject}, {style} style, {technique} technique, "
             f"{mood_name} atmosphere, {colors} palette, "
-            f"{lighting} lighting, {style_prefs['composition']} composition, "
-            f"masterpiece, highly detailed"
+            f"{lighting} lighting, {style_prefs['composition']} composition"
         )
 
         # Build narrative
@@ -747,13 +777,13 @@ class CreativeMind:
         if style:
             prompt = (
                 f"{user_prompt}, {style} style, {mood_name} atmosphere, "
-                f"{palette_hint} palette, masterpiece, highly detailed"
+                f"{palette_hint} palette"
             )
         else:
             chosen_style = random.choice(style_prefs["preferred_styles"])
             prompt = (
                 f"{user_prompt}, {chosen_style} style, {mood_name} atmosphere, "
-                f"{palette_hint} palette, masterpiece, highly detailed"
+                f"{palette_hint} palette"
             )
 
         if allow_interpretation and self.mood_system:
@@ -917,10 +947,7 @@ class CreativeMind:
             if self.mood_system:
                 mood_name = self.mood_system.current_mood.value
 
-            new_prompt = (
-                f"{new_subject}, {new_style} style, "
-                f"{mood_name} atmosphere, masterpiece, highly detailed"
-            )
+            new_prompt = f"{new_subject}, {new_style} style, " f"{mood_name} atmosphere"
 
             return CreativeIntent(
                 subject=new_subject,
@@ -966,8 +993,6 @@ def get_creative_mind(
         _creative_mind.mood_system = mood_system
         if getattr(_creative_mind, "desire_engine", None) is not None:
             _creative_mind.desire_engine.mood_system = mood_system
-        if getattr(_creative_mind, "narrative_engine", None) is not None:
-            _creative_mind.narrative_engine.mood_system = mood_system
     if memory_system is not None:
         _creative_mind.memory_system = memory_system
         if getattr(_creative_mind, "desire_engine", None) is not None:

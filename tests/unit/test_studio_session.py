@@ -4,12 +4,15 @@ from __future__ import annotations
 
 from ai_artist.intelligence.studio_session import (
     choose_session_mode,
+    drives_for_mode,
     hypothesis_seed,
     judge_finished_work,
     looks_like_slop,
+    overused_motifs,
     pick_archive_seed,
     refine_prompt,
     retries_allowed,
+    same_subject,
 )
 
 
@@ -204,3 +207,140 @@ class TestRetriesAllowed:
     def test_env_can_disable_retry(self, monkeypatch) -> None:
         monkeypatch.setenv("LUMIRA_SESSION_RETRY", "0")
         assert retries_allowed() is False
+
+
+class TestModesTakeTurns:
+    """A loud continuation drive used to win every single session."""
+
+    LOUD_SERIES = {
+        "series_continuation": {"intensity": 0.8},
+        "novelty": {"intensity": 0.6},
+        "exploration": {"intensity": 0.55},
+        "emotional_expression": {"intensity": 0.5},
+    }
+
+    def test_recent_mode_gives_way_to_the_next_drive(self) -> None:
+        assert choose_session_mode(self.LOUD_SERIES) == "continuation"
+        assert (
+            choose_session_mode(self.LOUD_SERIES, recent_modes=["continuation"])
+            == "novelty"
+        )
+
+    def test_continuation_never_runs_three_times_in_a_row(self) -> None:
+        only_series = {"series_continuation": {"intensity": 1.0}}
+        assert (
+            choose_session_mode(
+                only_series, recent_modes=["continuation", "continuation"]
+            )
+            == "surprise"
+        )
+
+    def test_twelve_sessions_with_fixed_drives_use_every_drive(self) -> None:
+        history: list[str] = []
+        for _ in range(12):
+            history.append(choose_session_mode(self.LOUD_SERIES, recent_modes=history))
+        assert {"continuation", "novelty", "mashup", "introspective"} <= set(history)
+        assert history.count("continuation") <= 6
+
+    def test_each_mode_names_the_drives_it_expresses(self) -> None:
+        assert drives_for_mode("mashup") == ("exploration",)
+        assert set(drives_for_mode("continuation")) == {
+            "series_continuation",
+            "thematic_continuation",
+        }
+        assert set(drives_for_mode("surprise")) == {"mastery", "recognition"}
+
+
+class TestArchiveSeedMovesOn:
+    def _work(self, work_id: str, subject: str, **details: object) -> dict:
+        return {
+            "id": work_id,
+            "details": {"subject": subject, "prompt": subject, **details},
+        }
+
+    def test_a_source_is_continued_only_once(self) -> None:
+        recent = [
+            self._work("a", "harbor", score=0.9),
+            self._work("b", "attic", score=0.5),
+            self._work("c", "harbor again", score=0.4, evolved_from="a"),
+        ]
+        seed = pick_archive_seed(recent, "continuation")
+        assert seed is not None
+        assert seed["source_id"] != "a"
+
+    def test_ties_go_to_the_newest_work(self) -> None:
+        recent = [
+            self._work("old", "harbor", score=0.8),
+            self._work("new", "attic", score=0.8),
+        ]
+        seed = pick_archive_seed(recent, "continuation")
+        assert seed is not None
+        assert seed["source_id"] == "new"
+
+    def test_none_left_to_continue(self) -> None:
+        recent = [
+            self._work("a", "harbor", evolved_from="z"),
+            self._work("b", "harbor two", evolved_from="a"),
+            self._work("c", "harbor three", evolved_from="b"),
+        ]
+        seed = pick_archive_seed(recent, "continuation")
+        assert seed is not None and seed["source_id"] == "c"
+        recent[0]["details"]["evolved_from"] = "c"
+        assert pick_archive_seed(recent, "continuation") is None
+
+    def test_missing_score_is_not_an_error(self) -> None:
+        seed = pick_archive_seed(
+            [self._work("a", "harbor", score=None)], "continuation"
+        )
+        assert seed is not None
+
+
+class TestRepetition:
+    def test_reworded_subject_is_the_same_subject(self) -> None:
+        assert same_subject(
+            "An abandoned railway platform at dusk with amber lanterns",
+            "Abandoned railway platform, amber lanterns, at dusk",
+        )
+        assert not same_subject("A tide pool under glass", "A railway platform")
+        assert not same_subject("", "")
+
+    def test_near_duplicate_is_rejected(self) -> None:
+        verdict = judge_finished_work(
+            score=0.9,
+            prompt="amber lanterns over the platform",
+            subject="abandoned railway platform with amber lanterns",
+            recent_subjects=["an abandoned railway platform and its amber lanterns"],
+        )
+        assert verdict.reason == "repetition"
+
+    def test_continuation_may_repeat_once_but_not_forever(self) -> None:
+        def judge(times: int) -> str:
+            return judge_finished_work(
+                score=0.9,
+                prompt="harbor lights",
+                subject="harbor lights",
+                recent_subjects=["harbor lights"] * times,
+                allow_repeat=True,
+            ).reason
+
+        assert judge(1) == "ok"
+        assert judge(3) == "repetition"
+
+
+class TestOverusedMotifs:
+    def test_words_in_half_the_prompts_are_rested(self) -> None:
+        prompts = [
+            "amber lantern over a platform",
+            "a lantern in amber fog",
+            "amber glass and one lantern",
+            "salt flats at noon",
+        ]
+        assert set(overused_motifs(prompts)) == {"amber", "lantern"}
+
+    def test_plurals_count_as_one_motif(self) -> None:
+        prompts = ["two lanterns", "a lantern", "lanterns again", "a lantern lit"]
+        assert overused_motifs(prompts) == ["lantern"]
+
+    def test_too_little_history_rests_nothing(self) -> None:
+        assert overused_motifs(["amber lantern", "amber lantern"]) == []
+        assert overused_motifs([]) == []

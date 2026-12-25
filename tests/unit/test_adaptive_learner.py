@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 import pytest
 
@@ -110,6 +111,19 @@ class TestRLAIF:
 
         # Should have recorded feedback
         assert "test-model" in learner.model_scores
+
+    def test_an_outstanding_piece_counts_for_more_than_a_good_one(self, learner):
+        with patch.object(learner, "record_feedback") as recorded:
+            for score in (0.75, 0.95):
+                learner.record_critic_evaluation(
+                    artwork_id="a",
+                    critic_analysis={"overall_score": score},
+                    params={},
+                    prompt="p",
+                    model_id="m",
+                )
+        actions = [call.args[0].user_action for call in recorded.call_args_list]
+        assert actions == ["like", "love"]
 
     def test_neutral_critic_scores_ignored(self, learner):
         """Critic scores between 0.45-0.7 don't create feedback."""

@@ -4,7 +4,6 @@ from datetime import datetime
 from pathlib import Path
 
 import pytest
-from PIL import Image
 
 from ai_artist.db.models import Base, GeneratedImage
 from ai_artist.db.session import (
@@ -17,11 +16,10 @@ from ai_artist.web import lumira_routes
 
 
 @pytest.fixture
-def db(tmp_path, monkeypatch):
+def db(tmp_path):
     db_path = tmp_path / "save.db"
     Base.metadata.create_all(create_db_engine(db_path))
     set_session_factory(create_session_factory(db_path))
-    monkeypatch.setattr(lumira_routes, "_score_image", lambda image, prompt: 0.61)
     yield
     set_session_factory(None)
 
@@ -29,11 +27,11 @@ def db(tmp_path, monkeypatch):
 async def _save(**overrides):
     kwargs = {
         "save_path": Path("gallery/2026/12/15/archive/x.png"),
-        "image": Image.new("RGB", (8, 8)),
         "prompt": "a quiet harbor",
         "negative_prompt": "blurry",
         "model_id": "spiral-model",
         "generation_params": {"mood": "serene", "steps": 30},
+        "final_score": 0.61,
         "tags": ["serene", "harbor", "ink"],
         "created_at": datetime(2026, 12, 15, 9, 0),
     }
@@ -42,10 +40,8 @@ async def _save(**overrides):
 
 
 async def test_inserts_curated_row_with_score(db):
-    saved = await _save()
-    assert saved is not None
-    row_id, score = saved
-    assert score == 0.61
+    row_id = await _save()
+    assert row_id is not None
     session = next(get_db())
     try:
         row = session.get(GeneratedImage, row_id)
@@ -62,11 +58,20 @@ async def test_inserts_curated_row_with_score(db):
         session.close()
 
 
-async def test_scoring_failure_is_logged_not_raised(db, monkeypatch):
-    def boom(image, prompt):
-        raise RuntimeError("clip down")
+async def test_a_piece_nobody_scored_has_no_score(db):
+    row_id = await _save(final_score=None)
+    session = next(get_db())
+    try:
+        assert session.get(GeneratedImage, row_id).final_score is None
+    finally:
+        session.close()
 
-    monkeypatch.setattr(lumira_routes, "_score_image", boom)
+
+async def test_insert_failure_is_logged_not_raised(db, monkeypatch):
+    def boom():
+        raise RuntimeError("database down")
+
+    monkeypatch.setattr("ai_artist.db.session.get_session_factory", boom)
     assert await _save() is None
 
 

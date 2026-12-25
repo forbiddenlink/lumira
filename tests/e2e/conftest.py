@@ -101,7 +101,7 @@ def _seed_e2e_runtime(root: Path) -> None:
         try:
             from PIL import Image
 
-            Image.new("RGB", (64, 64), color=color).save(sample_img)
+            Image.new("RGB", (1024, 1024), color=color).save(sample_img)
         except Exception:
             sample_img.write_bytes(
                 b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00@\x00\x00\x00@\x08\x02"
@@ -272,21 +272,6 @@ def page_with_server(
         context.close()
 
 
-def _wait_for_page_loader(page: Page, timeout: int = 5000) -> None:
-    """Wait until the full-screen loader no longer intercepts clicks."""
-    try:
-        page.wait_for_function(
-            "() => { const el = document.getElementById('page-loader');"
-            " return !el || el.classList.contains('loaded'); }",
-            timeout=timeout,
-        )
-    except Exception:
-        page.evaluate(
-            "() => { const el = document.getElementById('page-loader');"
-            " if (el) el.classList.add('loaded'); }"
-        )
-
-
 @pytest.fixture(scope="function")
 def lumira_page(page_with_server: Page, base_url: str) -> Page:
     """Navigate to Lumira page and wait for it to be ready."""
@@ -296,7 +281,6 @@ def lumira_page(page_with_server: Page, base_url: str) -> Page:
 
     # Wait for the page to be interactive
     page.wait_for_selector("h1:has-text('LUMIRA')", timeout=30000)
-    _wait_for_page_loader(page)
 
     # Mood may stay on Awakening if API is slow; don't block the full suite
     with suppress(Exception):
@@ -313,7 +297,6 @@ def gallery_page(page_with_server: Page, base_url: str) -> Page:
     page = page_with_server
     page.goto(f"{base_url}/")
     page.wait_for_selector("#gallery", timeout=15000)
-    _wait_for_page_loader(page)
     return page
 
 

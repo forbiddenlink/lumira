@@ -8,6 +8,7 @@ import random
 import threading
 import time
 import uuid
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -19,10 +20,23 @@ from PIL import Image
 from pydantic import BaseModel, Field, model_validator
 from sqlalchemy.orm import Session
 
-from ..caching import get_generation_cache
 from ..core.spend_guard import guarded_messages_create, response_text
 from ..db.models import GeneratedImage
 from ..db.session import get_db
+from ..gallery.thumbnails import thumb_url
+from ..intelligence.exhibitions import (
+    Exhibition,
+    ExhibitionProgram,
+    HungWork,
+    RefusedWork,
+    get_exhibition_program,
+)
+from ..intelligence.picture_critic import PictureCritique, critique_picture
+from ..intelligence.show_runner import (
+    drop_angle_and_maybe_close,
+    ensure_open_show,
+    hang_and_maybe_close,
+)
 from ..personality.enhanced_memory import EnhancedMemorySystem
 from ..personality.moods import Mood, MoodSystem
 from ..personality.profile import ArtisticProfile
@@ -38,7 +52,7 @@ from .generation_registry import (
 from .generation_registry import (
     register as register_generation_task,
 )
-from .helpers import resolve_within
+from .helpers import REFUSED_PREFIX, resolve_within
 from .rate_limit import RateLimits, limiter
 
 logger = get_logger(__name__)
@@ -60,19 +74,19 @@ async def _run_in_thread(func: Any, /, *args: Any, **kwargs: Any) -> Any:
 async def _save_studio_artwork(
     *,
     save_path: Path,
-    image: Image.Image,
     prompt: str,
     negative_prompt: str | None,
     model_id: str,
     generation_params: dict[str, Any],
+    final_score: float | None,
     tags: list[str],
     created_at: datetime,
-) -> tuple[int, float | None] | None:
+) -> int | None:
     """Insert the DB row for a finished studio piece.
 
-    Returns ``(row id, final score)``, or ``None`` when the insert fails. A
-    failure is logged, never raised: the image and its sidecar are already on
-    disk, so the piece still exists.
+    ``final_score`` stays ``None`` when nobody looked at the picture. Returns the
+    row id, or ``None`` when the insert fails. A failure is logged, never raised:
+    the image and its sidecar are already on disk, so the piece still exists.
     """
     from ..db.session import get_session_factory
 
@@ -89,14 +103,14 @@ async def _save_studio_artwork(
                 seed=None,
                 model_id=model_id,
                 generation_params=generation_params,
-                final_score=await _run_in_thread(_score_image, image, prompt),
+                final_score=final_score,
                 tags=tags,
                 created_at=created_at,
             )
             db_session.add(db_image)
             db_session.commit()
             logger.info("image_saved_to_database", id=db_image.id)
-            return int(db_image.id), db_image.final_score
+            return int(db_image.id)
     except Exception as db_error:
         logger.error("database_save_failed", error=str(db_error))
         return None
@@ -454,6 +468,9 @@ async def run_scheduled_autonomous_create() -> None:
             ).isoformat()
 
 
+# After two passes, a piece scoring below this goes on the refused wall
+REFUSE_THRESHOLD = 0.45
+
 # Lazy curator singleton (CLIP model loaded on first scoring call)
 _image_curator = None
 _image_curator_lock = threading.Lock()
@@ -483,10 +500,79 @@ def _try_score_image(image: Image.Image, prompt: str) -> float | None:
             return None
 
 
-def _score_image(image: Image.Image, prompt: str) -> float:
-    """Score an image against a prompt using CLIP; falls back to 0.8 on failure."""
-    scored = _try_score_image(image, prompt)
-    return 0.8 if scored is None else scored
+def _picture_critic(
+    creative_mind: Any, *, subject: str, recent_titles: list[str]
+) -> Callable[[Image.Image, str], PictureCritique | None]:
+    """Lumira's own eye, ready to be pointed at a finished picture."""
+
+    def look(image: Image.Image, prompt: str) -> PictureCritique | None:
+        return critique_picture(
+            creative_mind._client,
+            model=creative_mind.model,
+            image=image,
+            prompt=prompt,
+            subject=subject,
+            recent_titles=recent_titles,
+        )
+
+    return look
+
+
+async def _judge_picture(
+    image: Image.Image,
+    prompt: str,
+    critique: Callable[[Image.Image, str], PictureCritique | None] | None,
+) -> tuple[float | None, PictureCritique | None]:
+    """Score a picture: her own critique first, CLIP second, otherwise no score."""
+    seen = await _run_in_thread(critique, image, prompt) if critique else None
+    if seen is not None:
+        return seen.score, seen
+    return await _run_in_thread(_try_score_image, image, prompt), None
+
+
+def _record_critique(record: dict[str, Any], seen: PictureCritique | None) -> None:
+    """Put her title, wall note and stated flaw for the kept picture on the record."""
+    if seen is not None:
+        record.update(title=seen.title, wall_note=seen.wall_note, flaw=seen.flaw)
+
+
+def _painter_name(generator: Any, config: Any) -> str:
+    """The model that really made the picture, for the credit line."""
+    return str(
+        getattr(generator, "model_key", None)
+        or getattr(generator, "model_name", None)
+        or config.model.base_model
+    )
+
+
+async def _refuse_picture(
+    program: ExhibitionProgram,
+    *,
+    show_id: str,
+    image: Image.Image,
+    save_dir: Path,
+    gallery_root: Path,
+    session_id: str,
+    title: str,
+    reason: str,
+) -> None:
+    """Keep a turned-down picture for the refused wall.
+
+    Stored as WebP without a sidecar, so gallery scans (PNG and JSON) never list it.
+    """
+    path = save_dir / f"{REFUSED_PREFIX}{session_id}_{uuid.uuid4().hex[:8]}.webp"
+    try:
+        save_dir.mkdir(parents=True, exist_ok=True)
+        await _run_in_thread(image.convert("RGB").save, path, "WEBP", quality=82)
+        await _run_in_thread(
+            program.refuse,
+            show_id=show_id,
+            image_url=f"/api/images/file/{path.relative_to(gallery_root).as_posix()}",
+            title=title,
+            reason=reason,
+        )
+    except Exception as e:
+        logger.warning("refused_picture_not_kept", error=str(e))
 
 
 async def _maybe_retry_studio_piece(
@@ -507,10 +593,13 @@ async def _maybe_retry_studio_piece(
     hypothesis: str,
     ws_manager: Any,
     allow_repeat: bool = False,
+    critique: Callable[[Image.Image, str], PictureCritique | None] | None = None,
+    on_refused: Callable[[Image.Image, str, str], Awaitable[None]] | None = None,
 ) -> tuple[list[Any], str, dict[str, Any]]:
     """After the first picture exists, keep it or take one more pass.
 
     Returns (images, prompt, session_record). Spend-capped at one retry.
+    ``on_refused(image, title, reason)`` receives the picture that lost.
     """
     from ..intelligence.studio_session import (
         judge_finished_work,
@@ -519,7 +608,7 @@ async def _maybe_retry_studio_piece(
     )
 
     first = images[0]
-    score = await _run_in_thread(_try_score_image, first, prompt)
+    score, seen = await _judge_picture(first, prompt, critique)
     record: dict[str, Any] = {
         "mode": session_mode,
         "hypothesis": hypothesis,
@@ -528,6 +617,7 @@ async def _maybe_retry_studio_piece(
         "retry_reason": None,
         "critic_note": "",
     }
+    _record_critique(record, seen)
     if not retries_allowed():
         record["retry_reason"] = "disabled"
         return images, prompt, record
@@ -593,9 +683,9 @@ async def _maybe_retry_studio_piece(
         record["retry_reason"] = verdict.reason
         return images, prompt, record
 
-    # Compare both pictures against the original prompt so CLIP is not
+    # Compare both pictures against the original prompt so the score is not
     # rewarding the rewritten text.
-    retry_score = await _run_in_thread(_try_score_image, retry_images[0], prompt)
+    retry_score, retry_seen = await _judge_picture(retry_images[0], prompt, critique)
     if retry_score is None:
         keep_retry = score is None
     elif score is None:
@@ -604,7 +694,15 @@ async def _maybe_retry_studio_piece(
         keep_retry = retry_score >= score
     record["iterations"] = 1
     record["retry_reason"] = verdict.reason
+    if on_refused is not None:
+        lost, lost_seen = (first, seen) if keep_retry else (retry_images[0], retry_seen)
+        await on_refused(
+            lost,
+            lost_seen.title if lost_seen else subject,
+            (lost_seen.flaw if lost_seen else "") or verdict.critic_note,
+        )
     if keep_retry:
+        _record_critique(record, retry_seen)
         record["kept_score"] = retry_score
         record["discarded_score"] = score
         record["critic_note"] = (
@@ -734,6 +832,7 @@ class PortfolioPainting(BaseModel):
     subject: str
     prompt: str
     image_url: str
+    thumbnail_url: str | None = None
     mood: str
     style: str
     reflection: str
@@ -803,7 +902,8 @@ class CreateWithReferenceRequest(BaseModel):
 class MoodInfluenceRequest(BaseModel):
     """Request to influence Lumira's mood."""
 
-    influence: str  # "energize", "calm", "provoke", "inspire"
+    # "energize", "calm", "provoke", "inspire"
+    influence: str = Field(max_length=32)
     intensity: float = Field(
         default=0.5,
         ge=0.0,
@@ -1051,76 +1151,12 @@ def _record_studio_creation(
         result = memory.record_creation(
             artwork_details=artwork_details,
             emotional_state=emotional_state,
-            outcome=outcome or {"score": artwork_details.get("score", 0.0)},
+            outcome=outcome or {"score": artwork_details.get("score")},
         )
         return result if isinstance(result, dict) else None
     except Exception as mem_err:
         logger.debug("memory_record_creation_failed", error=str(mem_err))
         return None
-
-
-def _advance_thematic_series(
-    mood_system: MoodSystem,
-    creation_record: dict[str, Any],
-    *,
-    subject: str,
-    filename: str,
-) -> None:
-    """Continue or start a series so arcs survive beyond a single canvas."""
-    try:
-        from ..intelligence.narrative_engine import get_narrative_engine
-
-        narrative = get_narrative_engine(mood_system=mood_system)
-        active_series = narrative.get_active_series()
-        continued_series = False
-        for series in active_series:
-            if (
-                series.theme.lower() in subject.lower()
-                or subject.lower() in series.theme.lower()
-            ):
-                narrative.complete_series_work(series.series_id, filename)
-                logger.info(
-                    "series_work_completed",
-                    series_id=series.series_id,
-                    title=series.title,
-                    artwork_id=filename,
-                )
-                continued_series = True
-                break
-
-        if not continued_series and narrative.should_start_series(creation_record):
-            new_series = narrative.create_series(creation_record)
-            logger.info(
-                "new_series_started",
-                series_id=new_series.series_id,
-                title=new_series.title,
-                theme=new_series.theme,
-            )
-    except Exception as narr_err:
-        logger.debug("narrative_engine_failed", error=str(narr_err))
-
-
-def _satisfy_creation_drive(
-    *,
-    mood_system: MoodSystem,
-    memory: Any,
-    learner: Any,
-    subject: str,
-    style: str,
-) -> None:
-    """Mark a drive as expressed so autonomy isn't decorative."""
-    try:
-        from ..intelligence.desire_engine import get_desire_engine
-
-        desire_engine = get_desire_engine(
-            mood_system=mood_system,
-            memory_system=memory,
-            learner=learner,
-        )
-        desire = desire_engine.get_strongest_desire()
-        desire_engine.satisfy_drive(desire.drive_name, subject=subject, style=style)
-    except Exception as e:
-        logger.debug("satisfy_drive_failed", error=str(e))
 
 
 def _get_lumira_state() -> dict[str, Any]:
@@ -1297,19 +1333,20 @@ async def _load_portfolio_from_gallery() -> list[dict]:
                     continue
                 enriched = enrich_sidecar_metadata(metadata)
                 rel_path = image_path.relative_to(gallery_path)
+                saved = metadata.get("metadata") or {}
                 portfolio.append(
                     {
                         "number": len(portfolio),
                         "path": str(rel_path),
-                        "subject": enriched.get(
-                            "subject",
-                            prompt_text.split(",")[0][:50],
-                        ),
+                        "subject": saved.get("title")
+                        or enriched.get("subject", prompt_text.split(",")[0][:50]),
                         "prompt": prompt_text,
                         "image_url": f"/api/images/file/{rel_path}",
+                        "thumbnail_url": thumb_url(rel_path),
                         "mood": extract_mood_from_sidecar(metadata) or "contemplative",
                         "style": enriched.get("style", "digital art"),
-                        "reflection": metadata.get("reflection", prompt_text),
+                        "reflection": saved.get("wall_note")
+                        or metadata.get("reflection", prompt_text),
                         "created_at": metadata.get("created_at", ""),
                         "thinking": metadata.get("thinking")
                         or enriched.get("thinking"),
@@ -1489,21 +1526,8 @@ async def create_artwork(
             learner=learner,
         )
 
-        # Get caching and negative prompt library
-        gen_cache = get_generation_cache()
         neg_prompt_lib = get_negative_prompt_library()
         mood = mood_system.current_mood
-
-        # Determine time of day for cache key
-        hour = datetime.now().hour
-        if 5 <= hour < 12:
-            time_of_day = "morning"
-        elif 12 <= hour < 17:
-            time_of_day = "afternoon"
-        elif 17 <= hour < 21:
-            time_of_day = "evening"
-        else:
-            time_of_day = "night"
 
         # Get recent subjects from memory to avoid repetition
         recent_subjects: list[str] = []
@@ -1530,7 +1554,14 @@ async def create_artwork(
                 memory_system=memory,
                 learner=learner,
             ).get_drive_status()
-            session_mode = choose_session_mode(_drive_status)
+            session_mode = choose_session_mode(
+                _drive_status,
+                recent_modes=[
+                    mode
+                    for item in recent_items
+                    if (mode := (item.get("details") or {}).get("session_mode"))
+                ],
+            )
             outer_steer = ""
             with contextlib.suppress(Exception):
                 outer_steer = get_hierarchical_reflection().get_outer_loop_steer()
@@ -1540,122 +1571,63 @@ async def create_artwork(
             archive_seed = pick_archive_seed(recent_items, session_mode)
             if archive_seed:
                 session_hypothesis = (
-                    f"{session_hypothesis} Continue from "
-                    f"'{archive_seed['subject']}' — same family, a new sentence."
+                    f"{session_hypothesis} Carry one thing over from "
+                    f"'{archive_seed['subject']}' and change everything else."
                 )
         except Exception as e:
             logger.debug("studio_session_mode_skipped", error=str(e))
 
-        # Check cache for creative intent (cost optimization)
-        cached_intent = None
-        if not archive_seed:
-            cached_intent = await gen_cache.get_creative_intent(
-                mood=mood.value,
-                energy=getattr(mood_system, "mood_intensity", 0.7),
-                time_of_day=f"{time_of_day}:{session_mode}",
-                recent_subjects=recent_subjects,
-            )
-
-        if cached_intent:
-            # Reconstruct CreativeIntent from cached data
-            from ..intelligence.creative_mind import CreativeIntent
-
-            intent = CreativeIntent(
-                subject=cached_intent.get("subject", "abstract composition"),
-                style=cached_intent.get("style", "digital art"),
-                mood_alignment=cached_intent.get("mood_alignment", ""),
-                reasoning=cached_intent.get("reasoning", ""),
-                prompt=cached_intent.get("prompt", ""),
-                negative_prompt=cached_intent.get("negative_prompt", ""),
-                artistic_goals=cached_intent.get("artistic_goals", []),
-                thinking_narrative=cached_intent.get("thinking_narrative", ""),
-                generation_params=cached_intent.get("generation_params", {}),
-            )
-            logger.info("creative_intent_cache_hit", mood=mood.value)
-            # Cache skips decide_what_to_create — still express a drive
-            _satisfy_creation_drive(
-                mood_system=mood_system,
-                memory=memory,
-                learner=learner,
-                subject=intent.subject,
-                style=intent.style,
-            )
-        else:
-            # Occasionally convene the full inner council before choosing
-            decide_context: dict[str, Any] = {
-                "session_mode": session_mode,
-                "hypothesis": session_hypothesis,
+        # The open exhibition decides the subject; everything else is hers to choose
+        program = get_exhibition_program()
+        show = await _run_in_thread(
+            ensure_open_show,
+            program,
+            creative_mind._client,
+            model=creative_mind.model,
+            mood=mood.value,
+            resting=creative_mind.resting_motifs(),
+        )
+        angle = show.next_angle
+        decide_context: dict[str, Any] = {
+            "session_mode": session_mode,
+            "hypothesis": session_hypothesis,
+        }
+        if angle:
+            decide_context["seed_subject"] = angle
+            decide_context["show"] = {
+                "title": show.title,
+                "premise": show.premise,
+                "hung": [work.title for work in show.works if work.title],
             }
-            if archive_seed:
-                decide_context["seed_subject"] = archive_seed["subject"]
-                if archive_seed.get("style"):
-                    decide_context["seed_style"] = archive_seed["style"]
-            try:
-                from ..intelligence.desire_engine import get_desire_engine
-                from ..personality.continuity import should_deep_deliberate
 
-                drive_status = get_desire_engine(
-                    mood_system=mood_system,
-                    memory_system=memory,
-                    learner=learner,
-                ).get_drive_status()
-                # Continuation remix already has a seed; don't let the council
-                # overwrite the archive thread.
-                if not archive_seed and should_deep_deliberate(
-                    drive_status=drive_status
-                ):
-                    dialogue = _get_inner_dialogue(session_id=session_id)
-                    concept = await dialogue.deliberate(
-                        mood=mood.value, clear_history=False
+        # Occasionally convene the full inner council, for how to paint it
+        try:
+            from ..intelligence.desire_engine import get_desire_engine
+            from ..personality.continuity import should_deep_deliberate
+
+            drive_status = get_desire_engine(
+                mood_system=mood_system,
+                memory_system=memory,
+                learner=learner,
+            ).get_drive_status()
+            if should_deep_deliberate(drive_status=drive_status):
+                dialogue = _get_inner_dialogue(session_id=session_id)
+                concept = await dialogue.deliberate(
+                    mood=mood.value, clear_history=False
+                )
+                if concept and concept.style_blend:
+                    top_style = max(concept.style_blend.items(), key=lambda x: x[1])[0]
+                    decide_context["seed_style"] = top_style
+                    await ws_manager.send_thinking_update(
+                        session_id=session_id,
+                        thought_type="deliberate",
+                        content=f"My inner council wants this one in {top_style}.",
                     )
-                    if concept and concept.subject:
-                        decide_context["seed_subject"] = concept.subject
-                        decide_context["theme"] = concept.subject
-                        top_style = None
-                        if concept.style_blend:
-                            top_style = max(
-                                concept.style_blend.items(), key=lambda x: x[1]
-                            )[0]
-                        if top_style:
-                            decide_context["seed_style"] = top_style
-                        await ws_manager.send_thinking_update(
-                            session_id=session_id,
-                            thought_type="deliberate",
-                            content=(
-                                f"My inner council settled on '{concept.subject}'"
-                                + (f" through {top_style}" if top_style else "")
-                                + "."
-                            ),
-                        )
-                        logger.info(
-                            "deep_deliberation_seeded",
-                            subject=concept.subject,
-                            style=top_style,
-                        )
-            except Exception as e:
-                logger.debug("deep_deliberation_skipped", error=str(e))
+                    logger.info("deep_deliberation_seeded", style=top_style)
+        except Exception as e:
+            logger.debug("deep_deliberation_skipped", error=str(e))
 
-            intent = await creative_mind.decide_what_to_create(decide_context)
-
-            # Cache the intent for cost optimization
-            await gen_cache.set_creative_intent(
-                mood=mood.value,
-                energy=getattr(mood_system, "mood_intensity", 0.7),
-                time_of_day=f"{time_of_day}:{session_mode}",
-                recent_subjects=recent_subjects,
-                intent={
-                    "subject": intent.subject,
-                    "style": intent.style,
-                    "mood_alignment": intent.mood_alignment,
-                    "reasoning": intent.reasoning,
-                    "prompt": intent.prompt,
-                    "negative_prompt": intent.negative_prompt,
-                    "artistic_goals": intent.artistic_goals,
-                    "thinking_narrative": intent.thinking_narrative,
-                    "generation_params": intent.generation_params,
-                },
-            )
-            logger.info("creative_intent_cached", mood=mood.value)
+        intent = await creative_mind.decide_what_to_create(decide_context)
 
         subject = intent.subject
         style = intent.style
@@ -1698,7 +1670,6 @@ async def create_artwork(
                 "critique": intent.mood_alignment
                 or f"The {subject} concept aligns with your {mood.value} mood.",
                 "approved": True,
-                "confidence": random.uniform(0.7, 0.95),
             }
         ]
 
@@ -1745,6 +1716,20 @@ async def create_artwork(
                 config_path = Path("config/config.yaml")
                 config = load_config(config_path)
                 gallery_path = Path("gallery")
+                now = datetime.now()
+                date_path = gallery_path / now.strftime("%Y/%m/%d") / "archive"
+
+                async def refuse(image: Image.Image, title: str, reason: str) -> None:
+                    await _refuse_picture(
+                        program,
+                        show_id=show.show_id,
+                        image=image,
+                        save_dir=date_path,
+                        gallery_root=gallery_path,
+                        session_id=session_id,
+                        title=title,
+                        reason=reason,
+                    )
 
                 # Send start event
                 await ws_manager.send_generation_start(
@@ -1786,6 +1771,7 @@ async def create_artwork(
                     preferred_model_id=preferred_model,
                 )
                 await _run_in_thread(generator.load_model)
+                painter = _painter_name(generator, config)
 
                 on_progress = _progress_callback(
                     session_id=session_id, ws_manager=ws_manager
@@ -1830,6 +1816,20 @@ async def create_artwork(
                             ws_manager=ws_manager,
                             allow_repeat=bool(archive_seed)
                             or session_mode == "continuation",
+                            critique=_picture_critic(
+                                creative_mind,
+                                subject=subject,
+                                recent_titles=[
+                                    title
+                                    for item in recent_items
+                                    if (
+                                        title := (item.get("details") or {}).get(
+                                            "title"
+                                        )
+                                    )
+                                ],
+                            ),
+                            on_refused=refuse,
                         )
                     )
                     if archive_seed:
@@ -1839,10 +1839,43 @@ async def create_artwork(
                             "source_id": archive_seed.get("source_id") or "",
                         }
 
+                final_score: float | None = session_record.get("kept_score")
+                title = str(session_record.get("title") or "")
+                wall_note = str(session_record.get("wall_note") or "")
+
+                # Two passes and still weak: it goes on the refused wall instead
+                if (
+                    images
+                    and session_record["iterations"]
+                    and final_score is not None
+                    and final_score < REFUSE_THRESHOLD
+                ):
+                    reason = str(
+                        session_record.get("flaw") or session_record["critic_note"]
+                    )
+                    await refuse(images[0], title or subject, reason)
+                    if angle:
+                        await _run_in_thread(
+                            drop_angle_and_maybe_close,
+                            program,
+                            creative_mind._client,
+                            model=creative_mind.model,
+                            show_id=show.show_id,
+                            angle=angle,
+                        )
+                    logger.info(
+                        "studio_piece_refused",
+                        session_id=session_id,
+                        score=final_score,
+                    )
+                    await ws_manager.send_generation_error(
+                        session_id=session_id,
+                        error=f"I painted this twice and turned it down. {reason}",
+                    )
+                    return
+
                 # Save image
                 if images and len(images) > 0:
-                    now = datetime.now()
-                    date_path = gallery_path / now.strftime("%Y/%m/%d") / "archive"
                     date_path.mkdir(parents=True, exist_ok=True)
                     filename = f"{now.strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex[:8]}_noseed.png"
                     save_path = date_path / filename
@@ -1863,9 +1896,7 @@ async def create_artwork(
                             mood=mood.value,
                             subject=subject,
                             style=style,
-                            model=getattr(generator, "model_key", None)
-                            or getattr(generator, "model_name", None)
-                            or config.model.base_model,
+                            model=painter,
                             file_path=str(save_path),
                         )
 
@@ -1888,9 +1919,10 @@ async def create_artwork(
                             "mood": mood.value,
                             "subject": subject,
                             "style": style,
-                            "model": getattr(generator, "model_key", None)
-                            or getattr(generator, "model_name", None)
-                            or config.model.base_model,
+                            "model": painter,
+                            "title": title or None,
+                            "wall_note": wall_note or None,
+                            "exhibition": show.title if angle else None,
                             "backend": backend,
                             "reasoning": intent.reasoning,
                             "artistic_goals": intent.artistic_goals,
@@ -1940,12 +1972,11 @@ async def create_artwork(
                     image_url = f"/api/images/file/{now.strftime('%Y/%m/%d')}/archive/{filename}"
 
                     # Save to database
-                    saved = await _save_studio_artwork(
+                    row_id = await _save_studio_artwork(
                         save_path=save_path,
-                        image=images[0],
                         prompt=work_prompt,
                         negative_prompt=negative_prompt,
-                        model_id=config.model.base_model,
+                        model_id=painter,
                         generation_params={
                             "width": 768,
                             "height": 768,
@@ -1956,13 +1987,16 @@ async def create_artwork(
                             "mood": mood.value,
                             "reasoning": intent.reasoning,
                             "studio_session": session_record,
+                            "title": title or None,
+                            "wall_note": wall_note or None,
+                            "exhibition": show.title if angle else None,
                         },
+                        final_score=final_score,
                         tags=[mood.value, subject, style],
                         created_at=now,
                     )
-                    if saved:
+                    if row_id is not None:
                         # Add to vector memory for semantic search
-                        row_id, final_score = saved
                         try:
                             from ..personality.vector_memory import get_vector_memory
 
@@ -1973,7 +2007,7 @@ async def create_artwork(
                                 style=style,
                                 mood=mood.value,
                                 reasoning=intent.reasoning,
-                                quality_score=final_score or 0.8,
+                                quality_score=final_score,
                             )
                         except Exception as vec_err:
                             logger.debug("vector_memory_add_failed", error=str(vec_err))
@@ -1981,45 +2015,27 @@ async def create_artwork(
                     # Do NOT auto-like creations — that pollutes the taste bandit.
                     # Real likes come from gallery /api/feedback/submit.
 
-                    # RLAIF: Record critic evaluation for self-improvement
-                    critic_score = 0.75  # Default; overwritten if critique available
+                    # RLAIF: learn only from a picture somebody really looked at
                     try:
-                        critic_score = float(
-                            critique_history[0]["confidence"]
-                            if critique_history
-                            else 0.75
-                        )
-                        critic_analysis = {
-                            "score": critic_score,
-                            "mood_alignment": intent.mood_alignment,
-                            "approved": (
-                                critique_history[0]["approved"]
-                                if critique_history
-                                else True
-                            ),
-                            "critique": (
-                                critique_history[0]["critique"]
-                                if critique_history
-                                else ""
-                            ),
-                        }
-                        learner.record_critic_evaluation(
-                            artwork_id=filename,
-                            critic_analysis=critic_analysis,
-                            params={
-                                "num_inference_steps": num_steps,
-                                "guidance_scale": guidance,
-                                "width": 768,
-                                "height": 768,
-                            },
-                            prompt=work_prompt,
-                            model_id=config.model.base_model,
-                        )
-                        logger.debug(
-                            "rlaif_critic_recorded",
-                            artwork_id=filename,
-                            score=critic_score,
-                        )
+                        if final_score is not None:
+                            learner.record_critic_evaluation(
+                                artwork_id=filename,
+                                critic_analysis={
+                                    "overall_score": final_score,
+                                    "mood_alignment": intent.mood_alignment,
+                                    "approved": True,
+                                    "critique": session_record.get("flaw")
+                                    or session_record["critic_note"],
+                                },
+                                params={
+                                    "num_inference_steps": num_steps,
+                                    "guidance_scale": guidance,
+                                    "width": 768,
+                                    "height": 768,
+                                },
+                                prompt=work_prompt,
+                                model_id=painter,
+                            )
                     except Exception as rlaif_err:
                         logger.debug("rlaif_record_failed", error=str(rlaif_err))
 
@@ -2027,12 +2043,21 @@ async def create_artwork(
                     creation_record: dict[str, Any] = {
                         "id": filename,
                         "details": {
+                            "id": filename,
                             "prompt": work_prompt,
                             "subject": subject,
                             "style": style,
                             "reasoning": intent.reasoning,
                             "image_url": image_url,
-                            "score": critic_score,
+                            "session_mode": session_mode,
+                            "title": title,
+                            "note": wall_note,
+                            **(
+                                {"evolved_from": archive_seed.get("source_id")}
+                                if archive_seed
+                                else {}
+                            ),
+                            **({} if final_score is None else {"score": final_score}),
                         },
                         "emotional_state": {
                             "mood": mood.value,
@@ -2044,7 +2069,7 @@ async def create_artwork(
                         artwork_details=creation_record["details"],
                         emotional_state=creation_record["emotional_state"],
                         outcome={
-                            "score": critic_score,
+                            "score": final_score,
                             "featured": False,
                         },
                     )
@@ -2061,12 +2086,19 @@ async def create_artwork(
                     except Exception as e:
                         logger.debug("statement_note_failed", error=str(e))
 
-                    _advance_thematic_series(
-                        mood_system,
-                        creation_record,
-                        subject=subject,
-                        filename=filename,
-                    )
+                    if angle:
+                        await _run_in_thread(
+                            hang_and_maybe_close,
+                            program,
+                            creative_mind._client,
+                            model=creative_mind.model,
+                            show_id=show.show_id,
+                            angle=angle,
+                            artwork_id=str(row_id) if row_id is not None else filename,
+                            image_url=image_url,
+                            title=title or angle,
+                            note=wall_note,
+                        )
 
                     # Update autonomy counters and bust portfolio cache
                     global _autonomy_creation_count, _portfolio_cache_ts
@@ -2275,7 +2307,6 @@ async def user_request_creation(
                 "critique": intent.mood_alignment
                 or f"Interpreting '{body.prompt}' through my {mood.value} lens.",
                 "approved": True,
-                "confidence": random.uniform(0.7, 0.95),
             }
         ]
 
@@ -2399,6 +2430,15 @@ async def user_request_creation(
                 )
 
                 if images and len(images) > 0:
+                    painter = _painter_name(generator, config)
+                    # Somebody asked for this one, so she looks but never refuses it
+                    final_score, seen = await _judge_picture(
+                        images[0],
+                        prompt,
+                        _picture_critic(
+                            creative_mind, subject=subject, recent_titles=[]
+                        ),
+                    )
                     now = datetime.now()
                     date_path = gallery_path / now.strftime("%Y/%m/%d") / "archive"
                     date_path.mkdir(parents=True, exist_ok=True)
@@ -2417,8 +2457,7 @@ async def user_request_creation(
                             mood=mood.value,
                             subject=subject,
                             style=style,
-                            model=getattr(generator, "model_key", None)
-                            or config.model.base_model,
+                            model=painter,
                             file_path=str(save_path),
                         )
                     curator_note = None
@@ -2439,8 +2478,9 @@ async def user_request_creation(
                             "mood": mood.value,
                             "subject": subject,
                             "style": style,
-                            "model": getattr(generator, "model_key", None)
-                            or config.model.base_model,
+                            "model": painter,
+                            "title": seen.title if seen else None,
+                            "wall_note": seen.wall_note if seen else None,
                             "backend": backend,
                             "reasoning": intent.reasoning,
                             "is_user_request": True,
@@ -2479,10 +2519,9 @@ async def user_request_creation(
 
                     await _save_studio_artwork(
                         save_path=save_path,
-                        image=images[0],
                         prompt=prompt,
                         negative_prompt=negative_prompt,
-                        model_id=config.model.base_model,
+                        model_id=painter,
                         generation_params={
                             "width": 768,
                             "height": 768,
@@ -2492,14 +2531,17 @@ async def user_request_creation(
                             "style": style,
                             "user_request": body.prompt,
                             "mood": mood.value,
+                            "title": seen.title if seen else None,
+                            "wall_note": seen.wall_note if seen else None,
                         },
+                        final_score=final_score,
                         tags=[mood.value, subject, style, "user_request"],
                         created_at=now,
                     )
 
                     # Taste learning waits for real user feedback (gallery love/like).
 
-                    # Grow + series + presence (same continuity as /create)
+                    # Grow + presence (same continuity as /create)
                     creation_record: dict[str, Any] = {
                         "id": filename,
                         "details": {
@@ -2507,7 +2549,8 @@ async def user_request_creation(
                             "user_request": body.prompt,
                             "subject": subject,
                             "style": style,
-                            "score": 0.7,
+                            "title": seen.title if seen else "",
+                            **({} if final_score is None else {"score": final_score}),
                         },
                         "emotional_state": {"mood": mood.value},
                     }
@@ -2515,22 +2558,9 @@ async def user_request_creation(
                         memory,
                         artwork_details=creation_record["details"],
                         emotional_state=creation_record["emotional_state"],
-                        outcome={"score": 0.7, "featured": False},
+                        outcome={"score": final_score, "featured": False},
                     )
                     await _notify_growth_presence(growth)
-                    _satisfy_creation_drive(
-                        mood_system=mood_system,
-                        memory=memory,
-                        learner=learner,
-                        subject=subject,
-                        style=style,
-                    )
-                    _advance_thematic_series(
-                        mood_system,
-                        creation_record,
-                        subject=subject,
-                        filename=filename,
-                    )
                     global _autonomy_creation_count, _portfolio_cache_ts
                     _autonomy_creation_count += 1
                     _portfolio_cache_ts = 0.0
@@ -3018,28 +3048,37 @@ async def get_evolution(request: Request) -> LumiraEvolutionResponse:
 
 
 # =============================================================================
-# Thematic Series Endpoint (Phase 6)
+# Exhibitions
 # =============================================================================
 
 
-class ThematicSeriesItem(BaseModel):
-    """A single thematic series."""
+class ExhibitionView(BaseModel):
+    """One show as a visitor sees it. Unpainted angles stay private."""
 
-    series_id: str
+    show_id: str
+    number: int
     title: str
-    theme: str
-    progress: str
-    visual_threads: list[str]
-    mood_arc: list[str]
-    status: str
+    premise: str
+    wall_text: str
+    planned: int
+    works: list[HungWork]
+    refused: list[RefusedWork]
+    opened_at: datetime
+    closed_at: datetime | None
+    closing_note: str
 
 
-class ThematicSeriesResponse(BaseModel):
-    """Response for thematic series endpoint."""
+class ExhibitionsResponse(BaseModel):
+    """The open show, and the closed ones with the newest first."""
 
-    active: list[ThematicSeriesItem]
-    completed_count: int
-    abandoned_count: int
+    current: ExhibitionView | None
+    past: list[ExhibitionView]
+
+
+def _exhibition_view(show: Exhibition) -> ExhibitionView:
+    return ExhibitionView(
+        planned=len(show.angles), **show.model_dump(exclude={"angles"})
+    )
 
 
 class AutonomyStatusResponse(BaseModel):
@@ -3052,7 +3091,6 @@ class AutonomyStatusResponse(BaseModel):
     circuits: dict[str, dict[str, Any]]
     drives: dict[str, dict[str, Any]]
     last_backup: str | None
-    active_series_count: int
     autonomous_create_enabled: bool = False
     interval_minutes: int = 0
     next_run: str | None = None
@@ -3069,7 +3107,6 @@ async def get_autonomy_status(request: Request) -> AutonomyStatusResponse:
     global _autonomy_creation_count, _autonomy_failure_count
 
     from ..intelligence.desire_engine import get_desire_engine
-    from ..intelligence.narrative_engine import get_narrative_engine
     from ..scheduling.resilience import StatePersistence
 
     state = _get_lumira_state()
@@ -3083,10 +3120,6 @@ async def get_autonomy_status(request: Request) -> AutonomyStatusResponse:
     )
     drive_status = desire_engine.get_drive_status()
 
-    # Get narrative engine status
-    narrative = get_narrative_engine(mood_system=mood_system)
-    series_status = narrative.get_series_status()
-
     # Get state persistence status
     persistence = StatePersistence()
     latest_backup = persistence.get_latest_backup()
@@ -3096,7 +3129,6 @@ async def get_autonomy_status(request: Request) -> AutonomyStatusResponse:
 
     logger.info(
         "autonomy_status_retrieved",
-        active_series=len(series_status["active"]),
         creation_count=_autonomy_creation_count,
         failure_count=_autonomy_failure_count,
         enabled=_autonomy_enabled,
@@ -3110,7 +3142,6 @@ async def get_autonomy_status(request: Request) -> AutonomyStatusResponse:
         circuits={},
         drives=drive_status,
         last_backup=latest_backup.timestamp.isoformat() if latest_backup else None,
-        active_series_count=len(series_status["active"]),
         autonomous_create_enabled=_autonomy_enabled,
         interval_minutes=_autonomy_interval_minutes,
         next_run=_autonomy_next_run,
@@ -3118,51 +3149,15 @@ async def get_autonomy_status(request: Request) -> AutonomyStatusResponse:
     )
 
 
-@router.get("/series", response_model=ThematicSeriesResponse)
+@router.get("/exhibitions", response_model=ExhibitionsResponse)
 @limiter.limit("30/minute")
-async def get_thematic_series(request: Request) -> ThematicSeriesResponse:
-    """Get Lumira's active and completed thematic series.
-
-    Thematic series are connected groups of artworks exploring a common theme,
-    visual thread, or emotional arc. When Lumira creates a compelling piece,
-    she may feel inspired to explore that theme through multiple works.
-
-    Returns:
-        - active: Currently active series with progress
-        - completed_count: Number of completed series
-        - abandoned_count: Number of abandoned series
-    """
-    from ..intelligence.narrative_engine import get_narrative_engine
-
-    state = _get_lumira_state()
-    mood_system = state["mood_system"]
-
-    narrative = get_narrative_engine(mood_system=mood_system)
-    status = narrative.get_series_status()
-
-    active_items = [
-        ThematicSeriesItem(
-            series_id=s["series_id"],
-            title=s["title"],
-            theme=s["theme"],
-            progress=s["progress"],
-            visual_threads=s["visual_threads"],
-            mood_arc=[],  # Get from full series if needed
-            status="active",
-        )
-        for s in status["active"]
-    ]
-
-    logger.info(
-        "series_status_retrieved",
-        active=len(active_items),
-        completed=status["completed_count"],
-    )
-
-    return ThematicSeriesResponse(
-        active=active_items,
-        completed_count=status["completed_count"],
-        abandoned_count=status["abandoned_count"],
+async def get_exhibitions(request: Request) -> ExhibitionsResponse:
+    """The show on the wall now, the ones before it, and what she turned down."""
+    program = get_exhibition_program()
+    current = program.current()
+    return ExhibitionsResponse(
+        current=_exhibition_view(current) if current else None,
+        past=[_exhibition_view(show) for show in program.past()],
     )
 
 
@@ -3895,6 +3890,7 @@ async def create_with_reference(
         Same as /create endpoint, but with reference-conditioned generation
     """
     from ..inspiration.autonomous import AutonomousInspiration
+    from ..intelligence.creative_mind import get_creative_mind
     from ..web.websocket import manager as ws_manager
 
     state = _get_lumira_state()
@@ -3945,7 +3941,7 @@ async def create_with_reference(
             subject = random.choice(autonomous.subjects)
             style = random.choice(autonomous.styles)
             colors = random.choice(mood_influences.get("colors", ["vibrant colors"]))
-            prompt = f"{subject}, {style}, {colors}, masterpiece, highly detailed"
+            prompt = f"{subject}, {style}, {colors}"
 
         negative_prompt = "blurry, low quality, distorted, deformed"
 
@@ -3970,7 +3966,6 @@ async def create_with_reference(
                 "critic_name": "Style Advisor",
                 "critique": f"Reference image will guide the {style} approach effectively.",
                 "approved": True,
-                "confidence": random.uniform(0.75, 0.95),
             }
         ]
 
@@ -4038,6 +4033,15 @@ async def create_with_reference(
                 )
 
                 if images and len(images) > 0:
+                    painter = _painter_name(generator, config)
+                    # Somebody asked for this one, so she looks but never refuses it
+                    final_score, seen = await _judge_picture(
+                        images[0],
+                        prompt,
+                        _picture_critic(
+                            get_creative_mind(), subject=subject, recent_titles=[]
+                        ),
+                    )
                     now = datetime.now()
                     date_path = gallery_path / now.strftime("%Y/%m/%d") / "archive"
                     date_path.mkdir(parents=True, exist_ok=True)
@@ -4058,8 +4062,9 @@ async def create_with_reference(
                             "mood": mood.value,
                             "subject": subject,
                             "style": style,
-                            "model": getattr(generator, "model_key", None)
-                            or config.model.base_model,
+                            "model": painter,
+                            "title": seen.title if seen else None,
+                            "wall_note": seen.wall_note if seen else None,
                             "backend": backend,
                             "reference_id": body.reference_id,
                             "ip_adapter_scale": body.ip_adapter_scale,
@@ -4073,10 +4078,9 @@ async def create_with_reference(
 
                     await _save_studio_artwork(
                         save_path=save_path,
-                        image=images[0],
                         prompt=prompt,
                         negative_prompt=negative_prompt,
-                        model_id=config.model.base_model,
+                        model_id=painter,
                         generation_params={
                             "width": 768,
                             "height": 768,
@@ -4087,7 +4091,10 @@ async def create_with_reference(
                             "reference_id": body.reference_id,
                             "ip_adapter_scale": body.ip_adapter_scale,
                             "mood": mood.value,
+                            "title": seen.title if seen else None,
+                            "wall_note": seen.wall_note if seen else None,
                         },
+                        final_score=final_score,
                         tags=[mood.value, subject, style, "reference"],
                         created_at=now,
                     )
@@ -4300,7 +4307,7 @@ def img2img_generation(
                 "prompt": prompt,
                 "metadata": {
                     "mood": mood.value,
-                    "model": config.model.base_model,
+                    "model": _painter_name(generator, config),
                     "type": "img2img",
                     "strength": img2img_request.strength,
                     "source_id": img2img_request.image_id,
@@ -4549,7 +4556,7 @@ def generate_variations(
                     "prompt": prompt,
                     "metadata": {
                         "mood": mood.value,
-                        "model": config.model.base_model,
+                        "model": _painter_name(generator, config),
                         "type": "variation",
                         "variation_type": var_request.variation_type,
                         "source_id": var_request.image_id,

@@ -74,3 +74,9 @@ class TestMoodStylePreferences:
         assert isinstance(prefs["preferred_lighting"], list)
         assert isinstance(prefs["preferred_techniques"], list)
         assert isinstance(prefs["composition"], str)
+
+
+def test_a_mood_does_not_lock_one_composition():
+    """Every serene piece was symmetrical because the layout was a constant."""
+    seen = {get_mood_style_preferences(Mood.SERENE)["composition"] for _ in range(60)}
+    assert len(seen) > 1

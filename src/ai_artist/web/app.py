@@ -35,6 +35,12 @@ from starlette.datastructures import UploadFile as StarletteUploadFile
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from ..gallery.manager import GalleryManager
+from ..gallery.thumbnails import (
+    THUMB_WIDTHS,
+    delete_thumbnails,
+    ensure_thumbnail,
+    thumb_url,
+)
 from ..personality.moods import normalize_mood
 from ..utils.config import WebConfig
 from ..utils.json_store import load_json_value, write_json_value
@@ -621,7 +627,7 @@ async def root(request: Request) -> HTMLResponse:
         request,
         "gallery_modern.html",
         {
-            "title": "Lumira — AI Art Gallery",
+            "title": "Lumira | AI Art Gallery",
             # Server-rendered default so the presence line is never blank
             # before (or without) the /api/lumira/state fetch; JS refines it.
             "initial_mood": normalize_mood(None),
@@ -646,6 +652,30 @@ def _work_title(prompt: str | None) -> str:
     clause = raw.split(",")[0].strip() or raw
     clause = clause[:72].strip()
     return clause[:1].upper() + clause[1:]
+
+
+def _credited_model(
+    filename: str | None, params: dict[str, Any], stored: str | None
+) -> str:
+    """The model that made a picture.
+
+    Older rows all name the configured base model, whatever really painted them.
+    The generation record or the sidecar has the true one, so those win.
+    """
+    nested = params.get("metadata")
+    named = params.get("model") or (
+        nested.get("model") if isinstance(nested, dict) else None
+    )
+    if not named and filename:
+        with contextlib.suppress(OSError, ValueError, AttributeError):
+            sidecar = json.loads(Path(filename).with_suffix(".json").read_text())
+            named = (sidecar.get("metadata") or {}).get("model")
+    return str(named or stored or "")
+
+
+def _model_label(model_id: str) -> str:
+    """Readable model name: 'black-forest-labs/flux-1.1-pro' reads 'flux 1.1 pro'."""
+    return model_id.rstrip("/").split("/")[-1].replace("-", " ").replace("_", " ")
 
 
 def _visitor_text(text: str | None) -> str | None:
@@ -736,7 +766,10 @@ def share_page(
                     subject=nested.get("subject") or gen_params.get("subject"),
                     style=nested.get("style") or gen_params.get("style"),
                 )
-        display_title = _work_title(image.prompt)
+        saved_title = gen_params.get("title") or nested.get("title")
+        display_title = str(saved_title or _work_title(image.prompt))
+        wall_note = gen_params.get("wall_note") or nested.get("wall_note")
+        exhibition = gen_params.get("exhibition") or nested.get("exhibition")
         mood_name = str(mood).strip() if mood else ""
         public_note = _visitor_text(curator_note)
         if public_note is None and mood_name:
@@ -755,7 +788,14 @@ def share_page(
                 "soundtrack_url": soundtrack_url,
                 "mood": mood,
                 "thought_line": _visitor_text(thought_line),
-                "curator_note": public_note,
+                "curator_note": wall_note or public_note,
+                "title_is_saved": bool(saved_title),
+                "exhibition": exhibition,
+                "model_name": _model_label(
+                    _credited_model(
+                        image.filename, gen_params, cast("str | None", image.model_id)
+                    )
+                ),
                 "reasoning": reasoning,
                 "thinking_steps": thinking_steps,
             },
@@ -983,6 +1023,8 @@ def list_images(
     # --- DB-first path (faster than full filesystem glob + stat per file) ---
     # Featured filter uses GeneratedImage.is_featured (and path fallback).
     try:
+        from sqlalchemy import or_
+
         from ..db.models import GeneratedImage
         from ..db.session import get_db
 
@@ -999,13 +1041,19 @@ def list_images(
                 )
             if search:
                 query = query.filter(GeneratedImage.prompt.ilike(f"%{search}%"))
-            if featured is True:
-                query = query.filter(GeneratedImage.is_featured.is_(True))
+            query = query.filter(
+                or_(
+                    GeneratedImage.status.is_(None),
+                    GeneratedImage.status != "rejected",
+                )
+            )
             db_rows = query.all()
+            in_use = bool(db_rows) or db.query(GeneratedImage.id).first() is not None
         finally:
             db_gen.close()
 
-        if db_rows:
+        # Nothing found is an answer. Only an empty table falls back to the files.
+        if in_use:
             gallery_base = Path(gallery_path)
             base_url = str(request.base_url).rstrip("/")
             results: list[ImageMetadata] = []
@@ -1059,7 +1107,9 @@ def list_images(
                         featured=is_featured,
                         metadata={
                             **enriched,
-                            "model": row.model_id or "",
+                            "model": _credited_model(
+                                row.filename, gen_params, row.model_id
+                            ),
                             "final_score": row.final_score,
                             "mood": enriched.get("mood")
                             or (gen_params or {}).get("mood"),
@@ -1067,7 +1117,7 @@ def list_images(
                             "video_url": video_url,
                             "like_count": int(row.like_count or 0),
                         },
-                        thumbnail_url=f"/api/images/file/{rel}",
+                        thumbnail_url=thumb_url(rel),
                         full_url=f"/api/images/file/{rel}",
                         id=int(row.id),
                         share_id=share_id,
@@ -1218,6 +1268,36 @@ async def get_image_file(
     return file_response
 
 
+@app.get("/api/images/thumb/{file_path:path}", tags=["images"])
+@limiter.limit("600/minute")
+def get_image_thumbnail(
+    request: Request,
+    file_path: str,
+    gallery_path: GalleryPathDep,
+    w: int = THUMB_WIDTHS[0],
+) -> Response:
+    """Serve a small WebP copy of a gallery image."""
+    if w not in THUMB_WIDTHS:
+        raise HTTPException(status_code=400, detail="Unsupported width")
+    if Path(file_path).suffix.lower() not in {".png", ".jpg", ".jpeg", ".webp"}:
+        raise HTTPException(status_code=400, detail=ERROR_INVALID_FILE_TYPE)
+    try:
+        source = resolve_within(gallery_path, file_path)
+    except ValueError as e:
+        raise HTTPException(status_code=403, detail=ERROR_ACCESS_DENIED) from e
+    if not source.is_file():
+        raise HTTPException(status_code=404, detail=ERROR_IMAGE_NOT_FOUND)
+
+    headers = {"Cache-Control": "public, max-age=31536000, immutable"}
+    try:
+        thumb = ensure_thumbnail(source, Path(gallery_path), w)
+    except (OSError, Image.DecompressionBombError) as e:
+        # A full disk or an odd file must not blank the wall: send the original.
+        logger.warning("thumbnail_failed", path=file_path, error=str(e))
+        return FileResponse(source)
+    return FileResponse(thumb, media_type="image/webp", headers=headers)
+
+
 @app.get("/api/stats", response_model=GalleryStats, tags=["images"])
 @limiter.limit("60/minute")
 async def get_stats(
@@ -1263,6 +1343,7 @@ async def delete_image(
     # Delete image file
     if full_image_path.exists():
         full_image_path.unlink()
+        delete_thumbnails(full_image_path, gallery_path_obj)
         logger.info("image_deleted", path=str(file_path))
     else:
         raise HTTPException(status_code=404, detail=ERROR_IMAGE_NOT_FOUND)
@@ -1895,9 +1976,10 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
                 if session_id:
                     logger.info("client_subscribed", session_id=session_id)
     except WebSocketDisconnect:
-        await ws_manager.disconnect(websocket, client_id)
+        pass
     except Exception as e:
         logger.error("websocket_error", error=str(e))
+    finally:
         await ws_manager.disconnect(websocket, client_id)
 
 

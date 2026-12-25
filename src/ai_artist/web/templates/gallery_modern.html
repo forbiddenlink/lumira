@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta
       name="description"
-      content="Browse Lumira's gallery of AI-generated artwork — mood-driven pieces from an autonomous digital artist."
+      content="Browse Lumira's gallery of AI-generated artwork: mood-driven pieces from an autonomous digital artist."
     />
     <meta name="robots" content="index, follow" />
     <link rel="canonical" href="{{ request.url }}" />
@@ -15,7 +15,7 @@
     <meta property="og:title" content="Lumira Gallery" />
     <meta
       property="og:description"
-      content="Browse Lumira's gallery of AI-generated artwork — mood-driven pieces from an autonomous digital artist."
+      content="Browse Lumira's gallery of AI-generated artwork: mood-driven pieces from an autonomous digital artist."
     />
     <meta property="og:url" content="{{ request.url }}" />
     <meta
@@ -49,18 +49,20 @@
     <meta name="mobile-web-app-capable" content="yes" />
 
     <!-- Fonts: Fraunces (display) + Figtree (UI) — atelier, not Inter/AI-default -->
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=Figtree:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,560;0,9..144,700;1,9..144,400&display=swap"
-      rel="stylesheet"
-    />
+    <link rel="stylesheet" href="/static/fonts/fonts.css" />
     <title>Lumira Gallery</title>
     <style>
       * {
         margin: 0;
         padding: 0;
         box-sizing: border-box;
+      }
+      /* Browsers do not pass the page font to form controls. */
+      button,
+      input,
+      select,
+      textarea {
+        font-family: inherit;
       }
 
       /* Accessibility: Screen reader only class for form labels */
@@ -1228,12 +1230,9 @@
         color: var(--text-muted);
       }
 
-      .empty-icon {
-        font-size: 96px;
-        margin-bottom: 24px;
-        opacity: 0.6;
-        animation: float 3s ease infinite;
-      }
+      /* Off until /api/auth-mode says this person may change the work. */
+      body.is-visitor .owner-only { display: none !important; }
+
 
       @keyframes float {
         0%,
@@ -2248,6 +2247,8 @@
         }
       }
 
+      .logo-words { display: flex; align-items: baseline; gap: 10px; line-height: 1.2; }
+
       /* Logo subtitle */
       .logo-subtitle {
         font-size: 13px;
@@ -2313,6 +2314,13 @@
       }
       .featured-work[hidden] {
         display: none !important;
+      }
+      /* Hold the space while the newest work loads, so the grid does not jump. */
+      .featured-work[aria-busy="true"] {
+        min-height: 85vh;
+      }
+      .featured-work[aria-busy="true"] > * {
+        visibility: hidden;
       }
       .featured-work-frame {
         display: block;
@@ -2425,19 +2433,6 @@
         border-radius: 2px;
         color: #fff;
         background: rgba(0,0,0,0.55);
-      }
-      .series-panel { max-width: 1100px; margin: 0 auto 1.5rem; padding: 0 1.25rem; }
-      .series-card {
-        border-top: 1px solid rgba(255,255,255,0.08);
-        padding: 1.1rem 0;
-      }
-      .series-card h3 { margin: 0 0 0.35rem; font-family: Georgia, serif; font-weight: 500; }
-      .series-card p { margin: 0.2rem 0; opacity: 0.8; font-size: 0.9rem; }
-      .series-progress {
-        height: 3px; background: rgba(255,255,255,0.08); margin-top: 0.7rem;
-      }
-      .series-progress > span {
-        display: block; height: 100%; background: rgba(212,175,120,0.75);
       }
       .modal-media audio, .modal-media video { width: 100%; margin-top: 0.75rem; }
       .action-btn.liked { color: #d4af78; }
@@ -2777,58 +2772,6 @@
         }
       }
 
-      /* Page loader */
-      .page-loader {
-        position: fixed;
-        inset: 0;
-        background: var(--bg-dark);
-        z-index: 999999;
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        justify-content: center;
-        gap: 28px;
-        transition:
-          opacity 0.7s cubic-bezier(0.4, 0, 0.2, 1),
-          visibility 0.7s;
-      }
-      .page-loader.loaded {
-        opacity: 0;
-        visibility: hidden;
-        pointer-events: none;
-      }
-      .page-loader.loaded-done {
-        display: none;
-      }
-      .loader-wordmark {
-        font-family: var(--font-display);
-        font-size: 42px;
-        font-weight: 560;
-        letter-spacing: -0.02em;
-        color: var(--text-main);
-      }
-      .loader-bar-wrap {
-        width: 160px;
-        height: 1px;
-        background: color-mix(in oklab, var(--text-main) 12%, transparent);
-        border-radius: 1px;
-        overflow: hidden;
-      }
-      .loader-bar-fill {
-        height: 100%;
-        background: var(--accent);
-        border-radius: 1px;
-        animation: loaderFill 1s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-      }
-      @keyframes loaderFill {
-        from {
-          width: 0;
-        }
-        to {
-          width: 100%;
-        }
-      }
-
       /* Noise grain texture */
       .noise-overlay {
         position: fixed;
@@ -2871,7 +2814,7 @@
       }
 
       /* Ensure content sits above body::before ambient overlay */
-      #main-content, .welcome-hero, .page-loader, .noise-overlay {
+      #main-content, .welcome-hero, .noise-overlay {
         position: relative;
         z-index: 1;
       }
@@ -2928,7 +2871,7 @@
       }
       .view-tab:hover { color: var(--text-main); }
       .view-tab.active {
-        color: var(--mood-accent, var(--accent));
+        color: var(--text-main);
         border-bottom-color: var(--mood-accent, var(--accent));
       }
       .mood-pills {
@@ -3099,9 +3042,9 @@
         vertical-align: middle;
         margin-left: 8px;
       }
-      .ws-status-connected { background: #3fb950; }
-      .ws-status-reconnecting { background: #d29922; animation: ws-pulse 1s infinite; }
-      .ws-status-disconnected { background: #f85149; }
+      .ws-status-connected { background: var(--success); }
+      .ws-status-reconnecting { background: var(--warning); animation: ws-pulse 1s infinite; }
+      .ws-status-disconnected { background: var(--danger); }
       @keyframes ws-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
 
       /* === ROOM REDESIGN (phase 3): artist present, art as subject, wall labels === */
@@ -3160,6 +3103,7 @@
         flex-shrink: 0;
         box-shadow: 0 0 0 4px var(--mood-wash);
       }
+      .creation-fab[hidden] { display: none; }
       .creation-fab-btn { box-shadow: none; background: transparent; }
 
       .featured-work { margin-bottom: 2.25rem; }
@@ -3195,13 +3139,153 @@
       .live-atelier-inner { border-top: 0; border-bottom: 0; padding-top: 1.6rem; }
       .live-atelier-desire { font-size: clamp(1.1rem, 1.6vw, 1.3rem); color: var(--text-muted); }
       @media (max-width: 900px) {
-        .featured-work-frame img { height: min(60vh, 460px); }
+        .featured-work-frame img { height: auto; max-height: min(60vh, 460px); }
         .live-atelier-inner { padding-top: 0; }
       }
+      /* Wide screens: the wall text hangs beside the picture, as in a gallery. */
+      @media (min-width: 1000px) {
+        .featured-work:not([hidden]) {
+          display: grid;
+          grid-template-columns: minmax(0, 1.75fr) minmax(19rem, 1fr);
+          gap: clamp(2rem, 4vw, 4rem);
+          align-items: center;
+        }
+        .featured-work-meta { grid-template-columns: 1fr; gap: 2.5rem; padding-top: 0; }
+        .featured-work-title { font-size: clamp(1.9rem, 2.8vw, 2.6rem); }
+        .show-label { order: -1; }
+      }
+      @media (max-width: 768px) {
+        .header-content { padding: 12px 16px; gap: 8px; flex-wrap: nowrap; }
+        .header-content .stats { width: auto; }
+      }
       @media (max-width: 720px) {
-        .header-content { padding: 12px 16px; gap: 8px; }
         .room-bar { margin-top: 0.9rem; }
       }
+
+      /* Exhibitions: wall text beside the picture, then the works with labels. */
+      .show-label[hidden], .show-room[hidden], .live-atelier[hidden], .wall-note[hidden] { display: none; }
+      .show-kicker { margin: 0 0 0.2rem; font-size: 0.875rem; color: var(--text-muted); }
+      .show-label-title, .exhibition-title {
+        font-family: var(--font-display);
+        font-weight: 500;
+        letter-spacing: -0.02em;
+        line-height: 1.12;
+        color: var(--text-main);
+        margin: 0 0 0.75rem;
+        text-wrap: balance;
+      }
+      .show-label-title { font-size: clamp(1.4rem, 2.2vw, 1.8rem); }
+      .show-label-text, .exhibition-text {
+        margin: 0;
+        max-width: 62ch;
+        font-size: 1.0625rem;
+        line-height: 1.6;
+        color: color-mix(in oklab, var(--text-main) 80%, var(--text-muted));
+        white-space: pre-line;
+      }
+      .wall-note {
+        margin: 0.7rem 0 0;
+        max-width: 52ch;
+        font-size: 1.0625rem;
+        line-height: 1.55;
+        color: color-mix(in oklab, var(--text-main) 80%, var(--text-muted));
+      }
+      .show-room { max-width: 1400px; margin: 0 auto 2.75rem; padding: 0 1.25rem; box-sizing: border-box; }
+      .show-wall {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(min(100%, 11.5rem), 1fr));
+        gap: 2rem 1.75rem;
+        align-items: start;
+      }
+      /* One empty hook says the show is unfinished; five are just scrolling. */
+      .show-wall li:has(.bare-hook) ~ li { display: none; }
+      .hung-open {
+        display: block;
+        width: 100%;
+        padding: 0;
+        border: 0;
+        background: none;
+        color: inherit;
+        font: inherit;
+        text-align: left;
+        cursor: pointer;
+      }
+      .hung-open img, .bare-hook {
+        display: block;
+        width: 100%;
+        aspect-ratio: 1;
+        object-fit: cover;
+        background: var(--bg-panel);
+      }
+      .hung-open:hover .hung-title { text-decoration: underline; text-underline-offset: 3px; }
+      .hung-title {
+        display: block;
+        margin-top: 0.8rem;
+        font-family: var(--font-display);
+        font-size: 1.125rem;
+        line-height: 1.3;
+        color: var(--text-main);
+      }
+      .hung-note { display: block; margin-top: 0.3rem; font-size: 0.9375rem; line-height: 1.5; color: var(--text-muted); }
+      .viewing-exhibitions .featured-work, .viewing-exhibitions .show-room { display: none; }
+      .bare-hook {
+        position: relative;
+        background: none;
+        border: 1px dashed color-mix(in oklab, var(--text-main) 16%, transparent);
+        box-sizing: border-box;
+      }
+      @media (max-width: 720px) {
+        .show-wall { grid-template-columns: 1fr 1fr; gap: 1.5rem 1rem; }
+        .refused .show-wall { grid-template-columns: 1fr; }
+      }
+      .bare-hook::before {
+        content: "";
+        position: absolute;
+        top: 16%;
+        left: 50%;
+        width: 6px;
+        height: 6px;
+        margin-left: -3px;
+        border-radius: 50%;
+        background: var(--accent);
+      }
+
+      .exhibitions { max-width: 1400px; margin: 0 auto; padding: 2.25rem 1.25rem 4rem; box-sizing: border-box; }
+      .exhibition + .exhibition { margin-top: 5rem; }
+      .exhibition-title { font-size: clamp(2rem, 4.6vw, 3.5rem); }
+      .exhibition-text { margin-bottom: 2.25rem; }
+      .exhibition-closing { margin-top: 2rem; }
+      .refused { margin-top: 2.5rem; }
+      .refused summary {
+        display: inline-flex;
+        align-items: center;
+        min-height: 44px;
+        cursor: pointer;
+        font-family: var(--font-display);
+        font-size: 1.25rem;
+        color: var(--text-main);
+      }
+      .refused summary::after {
+        content: "+";
+        margin-left: 0.6rem;
+        color: var(--text-muted);
+      }
+      .refused[open] summary::after { content: "\2212"; }
+      .refused .show-wall { margin-top: 1rem; grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr)); }
+      .refused-work { display: grid; grid-template-columns: 6.5rem 1fr; gap: 1rem; align-items: start; }
+      .refused-work img {
+        width: 100%;
+        aspect-ratio: 1;
+        object-fit: cover;
+        filter: grayscale(1) brightness(0.8);
+        transition: filter 0.4s ease;
+      }
+      .refused-work:hover img { filter: none; }
+      .refused-work .hung-title { margin-top: 0; }
+      @media (prefers-reduced-motion: reduce) { .refused-work img { transition: none; } }
 
       .card-mood-badge {
         font-size: 0.8125rem;
@@ -3300,12 +3384,7 @@
       }
     </style>
   </head>
-  <body>
-    <!-- Page Loader -->
-    <div class="page-loader" id="page-loader" aria-hidden="true">
-      <div class="loader-wordmark">Lumira</div>
-      <div class="loader-bar-wrap"><div class="loader-bar-fill"></div></div>
-    </div>
+  <body class="is-visitor">
     <!-- Noise grain texture -->
     <div class="noise-overlay" aria-hidden="true"></div>
     <!-- Custom cursor -->
@@ -3318,8 +3397,8 @@
         <div class="logo">
           <div class="logo-icon">
             <img
-              src="/static/images/logo.png"
-              alt="Lumira Logo"
+              src="/static/images/logo.svg"
+              alt=""
               style="
                 width: 28px;
                 height: 28px;
@@ -3329,7 +3408,7 @@
               "
             />
           </div>
-          <div>
+          <div class="logo-words">
             <h1 style="font-size: inherit; font-weight: inherit; margin: 0">
               Lumira
             </h1>
@@ -3348,7 +3427,7 @@
           </div>
           <button
             type="button"
-            class="header-menu-btn"
+            class="header-menu-btn owner-only"
             id="header-menu-btn"
             aria-label="Menu"
             aria-expanded="false"
@@ -3361,7 +3440,7 @@
             </svg>
           </button>
           <div class="header-menu" id="header-menu">
-          <button class="header-action-btn" data-action="showShortcutsModal">
+          <button class="header-action-btn owner-only" data-action="showShortcutsModal">
             <svg
               width="18"
               height="18"
@@ -3384,7 +3463,7 @@
             </svg>
             Shortcuts
           </button>
-          <button class="header-action-btn" data-action="showTemplatesModal">
+          <button class="header-action-btn owner-only" data-action="showTemplatesModal">
             <svg
               width="18"
               height="18"
@@ -3431,7 +3510,7 @@
       <span class="room-presence-dot" aria-hidden="true"></span>
       <span>Lumira is feeling <em id="room-presence-mood">{{ initial_mood | default('contemplative', true) }}</em>.</span>
     </p>
-    <div class="creation-fab" id="creation-fab">
+    <div class="creation-fab" id="creation-fab" hidden>
       <button
         class="creation-fab-btn"
         id="creation-fab-btn"
@@ -3477,7 +3556,7 @@
     </div>
 
     <!-- Latest work owns the first viewport; Meet Lumira is opt-in via ?about=1 -->
-    <section class="featured-work" id="featured-work" hidden>
+    <section class="featured-work" id="featured-work" aria-busy="true">
       <button
         type="button"
         class="featured-work-frame"
@@ -3491,10 +3570,17 @@
         <div>
           <p class="featured-work-kicker">Newest work</p>
           <h2 id="featured-work-title" class="featured-work-title"></h2>
-          <p class="featured-proposed">Title taken from the first words of the prompt.</p>
+          <p class="featured-proposed" id="featured-proposed">Title taken from the first words of the prompt.</p>
+          <p id="featured-wall-note" class="wall-note" hidden></p>
           <p id="featured-work-mood" class="featured-work-mood"></p>
           <button type="button" class="featured-open" data-action="openFeaturedWork">Open</button>
         </div>
+        <section class="show-label" id="show-label" aria-labelledby="show-label-title" hidden>
+          <p class="show-kicker" id="show-label-kicker"></p>
+          <h2 class="show-label-title" id="show-label-title"></h2>
+          <p class="show-label-text" id="show-label-text"></p>
+          <button type="button" class="featured-open" data-action="switchViewMode" data-arg="exhibitions">See the exhibitions</button>
+        </section>
         <section class="live-atelier" id="live-atelier" aria-label="Lumira right now">
           <div class="live-atelier-inner">
             <div class="live-atelier-mood">
@@ -3504,7 +3590,6 @@
             <div class="live-atelier-desire" id="atelier-desire">She is in the studio.</div>
             <div class="live-atelier-thought" id="atelier-thought" aria-live="polite"></div>
             <div class="live-atelier-meta">
-              <span id="atelier-series"></span>
               <span id="atelier-next"></span>
               <span id="taste-shift-chip" class="taste-chip" style="display:none"></span>
               <a href="/lumira" class="live-atelier-link">Enter the studio</a>
@@ -3514,6 +3599,11 @@
       </div>
     </section>
 
+    <!-- The open show, with a bare hook for each piece she has not painted yet -->
+    <section class="show-room" id="show-room" aria-label="On the wall" hidden>
+      <ol class="show-wall" id="show-room-wall"></ol>
+    </section>
+
     <!-- Welcome hero (opt-in: /?about=1) -->
     <div class="welcome-hero" id="welcome-hero" style="display: none">
       <div class="welcome-hero-inner" id="welcome-hero-inner">
@@ -3521,7 +3611,7 @@
           <span class="mood-badge" id="hero-mood-badge" style="display:none"></span>
           <h2 id="hero-headline">Meet Lumira</h2>
           <p id="hero-subhead">An autonomous AI artist with moods, memory, and creative independence.</p>
-          <p class="hero-body" id="hero-body">This isn't a gallery of AI images — it's an artist's portfolio. Every piece was created because Lumira felt something.</p>
+          <p class="hero-body" id="hero-body">Every piece was created because Lumira felt something.</p>
         </div>
         <div class="welcome-hero-actions">
           <a href="#gallery" class="welcome-hero-cta" data-action="scrollToGallery">Explore Her Work &#8595;</a>
@@ -3539,7 +3629,7 @@
         <button class="view-tab" role="tab" aria-selected="false" data-view-mode="picks" data-action="switchViewMode" data-arg="picks">Lumira's Picks</button>
         <button class="view-tab" role="tab" aria-selected="false" data-view-mode="mood" data-action="switchViewMode" data-arg="mood">By Mood</button>
         <button class="view-tab" role="tab" aria-selected="false" data-view-mode="evolution" data-action="switchViewMode" data-arg="evolution">Evolution</button>
-        <button class="view-tab" role="tab" aria-selected="false" data-view-mode="series" data-action="switchViewMode" data-arg="series">Series</button>
+        <button class="view-tab" role="tab" aria-selected="false" data-view-mode="exhibitions" data-action="switchViewMode" data-arg="exhibitions">Exhibitions</button>
       </div>
 
       <!-- Mood Filter Pills (shown only in "By Mood" view) -->
@@ -3566,10 +3656,8 @@
         <div class="evolution-legend" id="evolution-legend"></div>
       </div>
 
-      <!-- Series arcs (shown only in Series view) -->
-      <div class="series-panel" id="series-panel" style="display:none">
-        <div class="series-list" id="series-list"></div>
-      </div>
+      <!-- Exhibitions, open and closed (shown only in Exhibitions view) -->
+      <div class="exhibitions" id="exhibitions-panel" style="display:none" aria-live="polite"></div>
 
       <!-- Controls -->
       <div class="controls" role="search">
@@ -4034,9 +4122,9 @@
             </div>
             <div><strong>Actions:</strong></div>
             <div class="shortcuts-items">
-              <div><kbd>F</kbd> - Toggle featured</div>
+              <div class="owner-only"><kbd>F</kbd> - Toggle featured</div>
               <div><kbd>D</kbd> - Download selected</div>
-              <div><kbd>Delete</kbd> - Delete selected</div>
+              <div class="owner-only"><kbd>Delete</kbd> - Delete selected</div>
             </div>
             <div><strong>Other:</strong></div>
             <div class="shortcuts-items">
@@ -4206,7 +4294,7 @@
       </div>
       <div class="bulk-actions-group">
         <button
-          class="bulk-action-btn bulk-featured-btn"
+          class="bulk-action-btn bulk-featured-btn owner-only"
           data-action="bulkToggleFeatured"
         >
           <svg
@@ -4245,7 +4333,7 @@
           </svg>
           Download All
         </button>
-        <button class="bulk-action-btn bulk-delete-btn" data-action="bulkDelete">
+        <button class="bulk-action-btn bulk-delete-btn owner-only" data-action="bulkDelete">
           <svg
             width="16"
             height="16"
@@ -4289,11 +4377,10 @@
       // Fetch Lumira's mood, desire, autonomy, taste — drive atelier strip + hero
       async function fetchLumiraMoodAndStatement() {
         try {
-          const [stateRes, statementRes, autoRes, seriesRes, tasteRes, dialogueRes] = await Promise.allSettled([
+          const [stateRes, statementRes, autoRes, tasteRes, dialogueRes] = await Promise.allSettled([
             fetch('/api/lumira/state'),
             fetch('/api/lumira/statement'),
             fetch('/api/lumira/autonomy-status'),
-            fetch('/api/lumira/series'),
             fetch('/api/feedback/stats'),
             fetch('/api/lumira/dialogue')
           ]);
@@ -4345,10 +4432,6 @@
                 nextEl.textContent = 'Studio creates on request';
               }
             }
-            const seriesEl = document.getElementById('atelier-series');
-            if (seriesEl && auto.active_series_count) {
-              seriesEl.textContent = auto.active_series_count + ' active series';
-            }
           }
 
           if (dialogueRes.status === 'fulfilled' && dialogueRes.value.ok) {
@@ -4365,10 +4448,6 @@
                 }
               }
             } catch (e) { /* ignore */ }
-          }
-
-          if (seriesRes.status === 'fulfilled' && seriesRes.value.ok) {
-            window._lumiraSeries = await seriesRes.value.json();
           }
 
           if (tasteRes.status === 'fulfilled' && tasteRes.value.ok) {
@@ -4420,9 +4499,9 @@
           }
         } catch (e) {}
         var caption = '"' + title + '"';
-        if (mood) caption += ' — made while ' + mood;
+        if (mood) caption += ', made while ' + mood;
         if (feeling) caption += '. ' + feeling;
-        caption += '\n\n— Lumira';
+        caption += '\n\nLumira';
 
         // Prefer posting API when configured; else open intent / clipboard
         try {
@@ -4475,44 +4554,138 @@
         try {
           await navigator.clipboard.writeText(tweet);
           var thought = document.getElementById('atelier-thought');
-          if (thought) thought.textContent = 'Caption copied — share in her voice.';
+          if (thought) thought.textContent = 'Caption copied.';
         } catch (e) {}
       }
 
-      async function loadSeriesPanel() {
-        const list = document.getElementById('series-list');
-        if (!list) return;
-        list.innerHTML = '<p style="opacity:0.7">Loading series…</p>';
+      // Exhibitions. All text goes in through textContent.
+      function el(tag, className, text) {
+        const node = document.createElement(tag);
+        if (className) node.className = className;
+        if (text) node.textContent = text;
+        return node;
+      }
+
+      function galleryPath(url) {
+        const prefix = '/api/images/file/';
+        return String(url || '').startsWith(prefix) ? url.slice(prefix.length) : '';
+      }
+
+      function wallImage(url, title) {
+        const img = document.createElement('img');
+        const path = galleryPath(url);
+        if (path) img.src = thumbUrl(path);
+        img.alt = title;
+        img.loading = 'lazy';
+        return img;
+      }
+
+      function hungWork(work) {
+        const item = document.createElement('li');
+        const open = el('button', 'hung-open');
+        open.type = 'button';
+        open.append(wallImage(work.image_url, work.title), el('span', 'hung-title', work.title));
+        if (work.note) open.append(el('span', 'hung-note', work.note));
+        open.addEventListener('click', function() {
+          const path = galleryPath(work.image_url);
+          const image = allImages.find(function(i) { return i.path === path; });
+          openModal(image || {
+            path: path,
+            filename: path.split('/').pop(),
+            created_at: work.hung_at,
+            prompt: '',
+            metadata: { title: work.title, wall_note: work.note },
+          });
+        });
+        item.append(open);
+        return item;
+      }
+
+      function fillWall(wall, show) {
+        wall.replaceChildren(...show.works.map(hungWork));
+        if (show.closed_at) return;
+        for (let i = show.works.length; i < show.planned; i++) {
+          const hook = document.createElement('li');
+          hook.append(el('span', 'bare-hook'), el('span', 'hung-note', 'Not painted yet'));
+          wall.append(hook);
+        }
+      }
+
+      function showDates(show) {
+        const day = function(value) {
+          return new Date(value).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
+        };
+        return show.closed_at
+          ? day(show.opened_at) + ' to ' + day(show.closed_at)
+          : 'Open since ' + day(show.opened_at);
+      }
+
+      function exhibitionArticle(show) {
+        const article = el('article', 'exhibition');
+        article.append(
+          el('p', 'show-kicker', 'Exhibition ' + show.number + ' · ' + showDates(show)),
+          el('h2', 'exhibition-title', show.title),
+          el('p', 'exhibition-text', show.wall_text || show.premise),
+        );
+        const wall = el('ol', 'show-wall');
+        fillWall(wall, show);
+        article.append(wall);
+        if (show.closing_note) article.append(el('p', 'exhibition-text exhibition-closing', show.closing_note));
+        if (show.refused.length) {
+          const refused = el('details', 'refused');
+          refused.append(el('summary', '', 'Refused by Lumira (' + show.refused.length + ')'));
+          const list = el('ul', 'show-wall');
+          show.refused.forEach(function(work) {
+            const item = el('li', 'refused-work');
+            const words = document.createElement('div');
+            words.append(el('span', 'hung-title', work.title), el('span', 'hung-note', work.reason));
+            item.append(wallImage(work.image_url, work.title), words);
+            list.append(item);
+          });
+          refused.append(list);
+          article.append(refused);
+        }
+        return article;
+      }
+
+      async function fetchExhibitions() {
+        const res = await fetch('/api/lumira/exhibitions');
+        if (!res.ok) throw new Error('exhibitions ' + res.status);
+        return res.json();
+      }
+
+      async function hangCurrentShow() {
+        let show = null;
         try {
-          const res = await fetch('/api/lumira/series');
-          const data = await res.json();
-          const active = data.active || [];
-          if (!active.length) {
-            list.innerHTML = '<div class="empty-state"><h2>No active series yet</h2><p>When Lumira finds a thread worth following, it will appear here.</p></div>';
-            return;
-          }
-          list.innerHTML = active.map(function(s) {
-            var pct = 0;
-            if (typeof s.progress === 'number') {
-              pct = Math.round(s.progress <= 1 ? s.progress * 100 : s.progress);
-            } else if (typeof s.progress === 'string' && s.progress.indexOf('/') !== -1) {
-              var parts = s.progress.split('/');
-              var a = parseFloat(parts[0]), b = parseFloat(parts[1]);
-              pct = b ? Math.round((a / b) * 100) : 0;
-            }
-            const threads = (s.visual_threads || []).slice(0, 4).join(' · ');
-            const arc = (s.mood_arc || []).join(' → ');
-            return '<article class="series-card">' +
-              '<h3>' + escapeHTML(s.title || 'Untitled series') + '</h3>' +
-              '<p>' + escapeHTML(s.theme || '') + '</p>' +
-              (arc ? '<p><strong>Mood arc:</strong> ' + escapeHTML(arc) + '</p>' : '') +
-              (threads ? '<p><strong>Threads:</strong> ' + escapeHTML(threads) + '</p>' : '') +
-              '<p>Status: ' + escapeHTML(s.status || 'active') + ' · ' + escapeHTML(String(s.progress || pct + '%')) + '</p>' +
-              '<div class="series-progress"><span style="width:' + pct + '%"></span></div>' +
-              '</article>';
-          }).join('');
+          show = (await fetchExhibitions()).current;
         } catch (e) {
-          list.innerHTML = '<p>Could not load series.</p>';
+          console.error('Failed to load the current show:', e);
+        }
+        document.getElementById('show-label').hidden = !show;
+        document.getElementById('show-room').hidden = !show;
+        document.getElementById('live-atelier').hidden = !!show;
+        if (!show) return;
+        document.getElementById('show-label-kicker').textContent = 'Now showing, exhibition ' + show.number;
+        document.getElementById('show-label-title').textContent = show.title;
+        document.getElementById('show-label-text').textContent = show.wall_text || show.premise;
+        fillWall(document.getElementById('show-room-wall'), show);
+      }
+
+      async function loadExhibitions() {
+        const panel = document.getElementById('exhibitions-panel');
+        try {
+          const data = await fetchExhibitions();
+          const shows = (data.current ? [data.current] : []).concat(data.past);
+          if (shows.length) {
+            panel.replaceChildren(...shows.map(exhibitionArticle));
+          } else {
+            panel.replaceChildren(
+              el('h2', 'exhibition-title', 'The first exhibition has not opened yet'),
+              el('p', 'exhibition-text', 'Lumira opens one when she next paints for herself. Until then, her earlier work is under Recent.'),
+            );
+          }
+        } catch (e) {
+          panel.replaceChildren(el('p', 'exhibition-text', 'The exhibitions did not load. Refresh the page to try again.'));
         }
       }
 
@@ -4666,9 +4839,9 @@
         }
 
         if (criticScore != null) {
-          let scoreText = `Lumira rated this ${criticScore}/10`;
+          let scoreText = `Her own critic gave it ${criticScore} out of 10`;
           if (criticNote) {
-            scoreText += ` — "${escapeHTML(criticNote)}"`;
+            scoreText += `: "${escapeHTML(criticNote)}"`;
           }
           storyParts.push(`<div class="critic-note">${scoreText}</div>`);
         }
@@ -4717,12 +4890,11 @@
         var safeQuery = escapeHTML(query);
         var encodedQuery = encodeURIComponent(query);
         return '<div class="empty-state-personality">' +
-          '<div class="empty-icon" style="font-size:48px; margin-bottom:16px;">&#128269;</div>' +
-          '<h2>Nothing matches \'' + safeQuery + '\'</h2>' +
-          '<p>That theme doesn\'t appear in Lumira\'s work yet.</p>' +
+          '<h2>Nothing here for \u201c' + safeQuery + '\u201d</h2>' +
+          '<p>Lumira hasn\'t made that yet.</p>' +
           '<div class="empty-actions">' +
-          '<button type="button" class="empty-btn empty-btn-secondary" data-action="clearFilters">Browse all work</button>' +
-          '<a href="/lumira?theme=' + encodedQuery + '" class="empty-btn empty-btn-primary">Ask Lumira to create this &#8594;</a>' +
+          '<button type="button" class="empty-btn empty-btn-secondary" data-action="browseAllWork">See all work</button>' +
+          '<a href="/lumira?theme=' + encodedQuery + '" class="empty-btn empty-btn-primary">Ask her to make it</a>' +
           '</div></div>';
       }
 
@@ -4828,9 +5000,9 @@
                             ${template.tags ? template.tags.map((tag) => `<span class="template-tag">${tag}</span>`).join("") : ""}
                         </div>
                         <div class="template-card-meta">
-                            <span>📐 ${template.width}×${template.height}</span>
-                            <span>🎯 ${template.num_inference_steps} steps</span>
-                            <span>⚖️ ${template.guidance_scale} guidance</span>
+                            <span>${template.width}×${template.height}</span>
+                            <span>${template.num_inference_steps} steps</span>
+                            <span>${template.guidance_scale} guidance</span>
                         </div>
                     </div>
                     <div class="template-card-actions">
@@ -5540,7 +5712,7 @@
         }
 
         // F - Toggle featured for selected or first
-        if (e.key === "f" && !e.ctrlKey && !e.metaKey) {
+        if (e.key === "f" && !e.ctrlKey && !e.metaKey && !isVisitor()) {
           e.preventDefault();
           if (selectedImages.size > 0) {
             bulkToggleFeatured();
@@ -5562,7 +5734,7 @@
         }
 
         // Delete - Delete selected
-        if (e.key === "Delete") {
+        if (e.key === "Delete" && !isVisitor()) {
           e.preventDefault();
           if (selectedImages.size > 0) {
             bulkDelete();
@@ -5615,6 +5787,7 @@
 
         try {
           const response = await fetch(`/api/images?${params}`);
+          if (!response.ok) throw new Error(`Gallery request failed: ${response.status}`);
           allImages = await response.json();
           // Picks: prefer featured; if none, fall back to score-ranked recent
           if (currentViewMode === "picks" && (!allImages || allImages.length === 0)) {
@@ -5640,11 +5813,14 @@
             sortImages();
           }
           renderGallery();
-          stageFeaturedWork(allImages);
+          // A search or a filter must not change which work is the newest one.
+          const wholeWall = currentViewMode !== "picks" && !currentSearch && !currentMoodFilter;
+          if (wholeWall || !window._featuredImage) stageFeaturedWork(allImages);
         } catch (error) {
           console.error("Failed to load images:", error);
+          if (!window._featuredImage) stageFeaturedWork([]);
           document.getElementById("gallery").innerHTML =
-            '<div class="empty-state"><div class="empty-icon">😔</div><h2>Failed to load gallery</h2><p>Please refresh the page</p></div>';
+            '<div class="empty-state" role="alert"><h2>The gallery didn\'t load</h2><p>Something went wrong on the way here.</p><div class="empty-actions"><button type="button" class="empty-btn empty-btn-primary" data-action="loadImages">Try again</button></div></div>';
         }
       }
 
@@ -5682,31 +5858,33 @@
         // Sort control is misleading on Picks (score-ranked) and Evolution
         const sortSelect = document.getElementById('sort-select');
         if (sortSelect) {
-          sortSelect.disabled = mode === 'picks' || mode === 'evolution' || mode === 'series';
+          sortSelect.disabled = mode === 'picks' || mode === 'evolution' || mode === 'exhibitions';
           sortSelect.title = mode === 'picks'
             ? "Picks are ranked by Lumira's quality score"
             : '';
         }
-        // Show/hide evolution / series vs gallery
+        // Show/hide evolution / exhibitions vs gallery
         const evoTimeline = document.getElementById('evolution-timeline');
-        const seriesPanel = document.getElementById('series-panel');
+        const exhibitionsPanel = document.getElementById('exhibitions-panel');
+        // The Exhibitions view shows the open show in full, so the front wall steps aside.
+        document.body.classList.toggle('viewing-exhibitions', mode === 'exhibitions');
         const galleryControls = document.querySelector('.controls');
         const galleryContainer = document.querySelector('.gallery-container');
         if (mode === 'evolution') {
           evoTimeline.style.display = 'block';
-          if (seriesPanel) seriesPanel.style.display = 'none';
+          exhibitionsPanel.style.display = 'none';
           if (galleryControls) galleryControls.style.display = 'none';
           if (galleryContainer) galleryContainer.style.display = 'none';
           loadEvolutionTimeline();
-        } else if (mode === 'series') {
+        } else if (mode === 'exhibitions') {
           evoTimeline.style.display = 'none';
-          if (seriesPanel) seriesPanel.style.display = 'block';
+          exhibitionsPanel.style.display = 'block';
           if (galleryControls) galleryControls.style.display = 'none';
           if (galleryContainer) galleryContainer.style.display = 'none';
-          loadSeriesPanel();
+          loadExhibitions();
         } else {
           evoTimeline.style.display = 'none';
-          if (seriesPanel) seriesPanel.style.display = 'none';
+          exhibitionsPanel.style.display = 'none';
           if (galleryControls) galleryControls.style.display = '';
           if (galleryContainer) galleryContainer.style.display = '';
         }
@@ -5723,7 +5901,7 @@
         }
         history.replaceState(null, '', url);
         // Reload gallery for non-evolution views
-        if (mode !== 'evolution' && mode !== 'series') {
+        if (mode !== 'evolution' && mode !== 'exhibitions') {
           loadImages();
         }
       }
@@ -5770,7 +5948,7 @@
             const taste = await r.json();
             const moods = (taste.top_moods || []).map(function(m){ return m.mood; }).filter(Boolean).slice(0,3).join(', ');
             const motifs = (taste.top_motifs || []).map(function(m){ return m.motif; }).filter(Boolean).slice(0,3).join(', ');
-            prefsEl.innerHTML = '<strong>Preferences</strong> — ' + escapeHTML(taste.narrative || 'Still learning.') +
+            prefsEl.innerHTML = '<strong>Preferences</strong>: ' + escapeHTML(taste.narrative || 'Still learning.') +
               (moods ? '<br><span style="opacity:0.75">Moods: ' + escapeHTML(moods) + '</span>' : '') +
               (motifs ? '<br><span style="opacity:0.75">Motifs: ' + escapeHTML(motifs) + '</span>' : '');
           }).catch(function(){ if (prefsEl) prefsEl.textContent = ''; });
@@ -5812,8 +5990,8 @@
 
             const thumb = document.createElement('img');
             thumb.className = 'evo-item-thumb';
-            thumb.src = '/api/images/file/' + img.path;
-            thumb.alt = img.prompt || 'Artwork';
+            thumb.src = thumbUrl(img.path);
+            thumb.alt = workName(img);
             thumb.loading = 'lazy';
 
             const moodBar = document.createElement('div');
@@ -5892,6 +6070,14 @@
 
         renderGallery();
         updateFilterCount();
+      }
+
+      // An empty search offers this as the way out, so it must clear the search too.
+      function browseAllWork() {
+        document.getElementById("search").value = "";
+        currentSearch = "";
+        clearFilters();
+        loadImages();
       }
 
       function clearFilters() {
@@ -6040,7 +6226,7 @@
           });
 
           if (response.ok) {
-            showToast("🗑️ Image deleted successfully", "success");
+            showToast("Work deleted", "success");
             loadImages();
             loadStats();
           } else if (response.status === 401 || response.status === 403) {
@@ -6082,10 +6268,10 @@
         if (filteredImages.length === 0) {
           if (currentViewMode === 'mood' && currentMoodFilter) {
             gallery.innerHTML =
-              `<div class="empty-state"><div class="empty-icon" style="color:${MOOD_COLORS[currentMoodFilter]?.accent || 'var(--accent)'}">&#10043;</div><h2>Lumira hasn't explored ${currentMoodFilter} much yet</h2><p>Moods shift often &mdash; check back soon.</p><div class="empty-actions"><button type="button" class="empty-btn empty-btn-secondary" data-action="filterByMood" data-arg="">Show All Moods</button></div></div>`;
+              `<div class="empty-state"><h2>Lumira hasn't explored ${currentMoodFilter} much yet</h2><p>Moods shift often. Check back soon.</p><div class="empty-actions"><button type="button" class="empty-btn empty-btn-secondary" data-action="filterByMood" data-arg="">Show All Moods</button></div></div>`;
           } else if (currentViewMode === 'picks' && allImages.length === 0) {
             gallery.innerHTML =
-              '<div class="empty-state"><div class="empty-icon">&#10024;</div><h2>Lumira is still developing her artistic voice</h2><p>Browse her recent work instead.</p><div class="empty-actions"><button type="button" class="empty-btn empty-btn-primary" data-action="switchViewMode" data-arg="recent">View Recent</button></div></div>';
+              '<div class="empty-state"><h2>Lumira is still developing her artistic voice</h2><p>Browse her recent work instead.</p><div class="empty-actions"><button type="button" class="empty-btn empty-btn-primary" data-action="switchViewMode" data-arg="recent">View Recent</button></div></div>';
           } else if (allImages.length === 0 && !currentSearch) {
             gallery.innerHTML = getEmptyGalleryHTML();
           } else {
@@ -6181,8 +6367,8 @@
 
           const featuredBtn = document.createElement("button");
           featuredBtn.className = image.featured
-            ? "action-btn featured"
-            : "action-btn";
+            ? "action-btn owner-only featured"
+            : "action-btn owner-only";
           featuredBtn.innerHTML =
             '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon></svg>';
           featuredBtn.title = image.featured
@@ -6202,7 +6388,7 @@
             downloadImage(image.path, image.filename, e);
 
           const deleteBtn = document.createElement("button");
-          deleteBtn.className = "action-btn delete";
+          deleteBtn.className = "action-btn owner-only delete";
           deleteBtn.innerHTML =
             '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path><line x1="10" y1="11" x2="10" y2="17"></line><line x1="14" y1="11" x2="14" y2="17"></line></svg>';
           deleteBtn.title = "Delete";
@@ -6226,7 +6412,7 @@
           loveBtn.className = image._loved ? "action-btn liked" : "action-btn";
           loveBtn.innerHTML =
             '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="2"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"></path></svg>';
-          loveBtn.title = "Love this — teach Lumira";
+          loveBtn.title = "Love this, so she learns from it";
           loveBtn.setAttribute("aria-label", loveBtn.title);
           loveBtn.onclick = (e) => loveArtwork(image, e);
 
@@ -6239,8 +6425,8 @@
 
           const img = document.createElement("img");
           img.className = "loading";
-          img.src = `/api/images/file/${image.path}`;
-          img.alt = workTitle(image.prompt);
+          img.src = thumbUrl(image.path);
+          img.alt = workName(image);
           img.loading = "lazy";
           img.onload = function() { this.className = "loaded"; };
 
@@ -6251,7 +6437,7 @@
 
           const prompt = document.createElement("div");
           prompt.className = "gallery-item-prompt";
-          prompt.textContent = workTitle(image.prompt);
+          prompt.textContent = workName(image);
           if (image.prompt) prompt.title = image.prompt;
 
           const meta = document.createElement("div");
@@ -6313,7 +6499,9 @@
           currentModalIndex = index;
         }
 
+        // A piece opened from the exhibition may sit outside the current filter.
         if (currentModalIndex < 0) {
+          modalImages = [image];
           currentModalIndex = 0;
         }
 
@@ -6344,11 +6532,11 @@
 
         const imagePath = `/api/images/file/${image.path}`;
         modalImage.src = imagePath;
-        modalImage.alt = workTitle(image.prompt);
+        modalImage.alt = workName(image);
 
         const modalTitle = document.getElementById("modal-title");
         if (modalTitle) {
-          modalTitle.textContent = workTitle(image.prompt);
+          modalTitle.textContent = workName(image);
         }
 
         // Update counter
@@ -6374,10 +6562,10 @@
                   <summary>File and tools</summary>
                   <div class="work-notes-actions">
                     <button class="modal-btn" data-action="shareModalImageAsLumira">Share as Lumira</button>
-                    <button class="modal-btn" data-action="animateModalImage">Animate</button>
-                    <button class="modal-btn" data-action="toggleFeaturedInModal">${image.featured ? "Unfeature" : "Feature"}</button>
+                    <button class="modal-btn owner-only" data-action="animateModalImage">Animate</button>
+                    <button class="modal-btn owner-only" data-action="toggleFeaturedInModal">${image.featured ? "Unfeature" : "Feature"}</button>
                     <a class="modal-btn" href="${safePath}?download=1" download="${safeName}">Download</a>
-                    <button class="modal-btn" data-action="deleteImageFromModal" style="border-color: var(--danger); color: var(--danger);">Delete</button>
+                    <button class="modal-btn owner-only" data-action="deleteImageFromModal" style="border-color: var(--danger); color: var(--danger);">Delete</button>
                   </div>
                 </details>
                 <div class="modal-media">
@@ -6392,7 +6580,8 @@
           ? escapeHtml(recordedWidth) + " × " + escapeHtml(recordedHeight)
           : "Dimensions were not recorded.";
         modalInfoContent.innerHTML = `
-                <h3>${escapeHtml(workTitle(image.prompt))}</h3>
+                <h3>${escapeHtml(workName(image))}</h3>
+                ${workMeta(image, "wall_note") ? `<p>${escapeHtml(workMeta(image, "wall_note"))}</p>` : ""}
                 <p>${escapeHtml(imageMood(image) || "Mood not recorded")}</p>
                 <p>${escapeHtml(new Date(image.created_at).toLocaleDateString("en-US", {
                   month: "long",
@@ -6403,6 +6592,7 @@
                   <summary>Prompt and file</summary>
                   <p>${escapeHtml(image.prompt || "")}</p>
                   <p>File: ${safeName}</p>
+                  ${workMeta(image, "model") ? `<p>Painted with: ${escapeHtml(workMeta(image, "model"))}</p>` : ""}
                   <p>${dimensionLine}</p>
                 </details>
                 ${getCreationStoryHTML(image)}
@@ -6717,7 +6907,7 @@
           const data = await resp.json();
 
           if (data.success) {
-            showToast("Generation started — watch the progress panel", "info");
+            showToast("She has started. Progress is in the panel.", "info");
             if (data.session_id) {
               currentSessionId = data.session_id;
               const panel = document.getElementById("progress-panel");
@@ -6776,10 +6966,23 @@
         return clause.charAt(0).toUpperCase() + clause.slice(1);
       }
 
-      function imageMood(image) {
+      function workMeta(image, key) {
         var meta = (image && image.metadata) || {};
         var nested = meta.metadata && typeof meta.metadata === "object" ? meta.metadata : {};
-        return meta.mood || nested.mood || "";
+        return meta[key] || nested[key] || "";
+      }
+
+      // Her own title when she gave one, else the first words of the prompt.
+      function workName(image) {
+        return workMeta(image, "title") || workTitle(image.prompt || image.filename);
+      }
+
+      function thumbUrl(path, width) {
+        return "/api/images/thumb/" + path + (width ? "?w=" + width : "");
+      }
+
+      function imageMood(image) {
+        return workMeta(image, "mood");
       }
 
       function featuredMood() {
@@ -6790,7 +6993,7 @@
         var name = String(mood || "").trim().toLowerCase();
         if (!name) return "She is in the studio.";
         if (fromWork) {
-          return "She is " + name + ", and the newest work carries that mood.";
+          return "She painted this one in a " + name + " mood.";
         }
         return "She is " + name + ".";
       }
@@ -6807,15 +7010,25 @@
           window._featuredImage = null;
           return;
         }
-        var pick = images[0];
+        var pick = images.reduce(function(newest, image) {
+          return new Date(image.created_at || 0) > new Date(newest.created_at || 0) ? image : newest;
+        });
         if (!pick || !pick.path) {
           stage.hidden = true;
           window._featuredImage = null;
           return;
         }
         window._featuredImage = pick;
-        img.src = "/api/images/file/" + pick.path;
-        var caption = workTitle(pick.prompt || pick.filename);
+        // Keep the reserved space until the picture has a size of its own.
+        img.onload = img.onerror = function() {
+          stage.removeAttribute("aria-busy");
+        };
+        img.src = thumbUrl(pick.path, 1280);
+        var caption = workName(pick);
+        document.getElementById("featured-proposed").hidden = !!workMeta(pick, "title");
+        var note = document.getElementById("featured-wall-note");
+        note.textContent = workMeta(pick, "wall_note");
+        note.hidden = !note.textContent;
         img.alt = caption;
         if (title) title.textContent = caption;
         var mood = imageMood(pick);
@@ -6882,7 +7095,7 @@
       // Restore view mode from URL params
       const urlParams = new URLSearchParams(window.location.search);
       const urlView = urlParams.get('view');
-      if (urlView && ['recent', 'picks', 'mood', 'evolution', 'series'].includes(urlView)) {
+      if (urlView && ['recent', 'picks', 'mood', 'evolution', 'exhibitions'].includes(urlView)) {
         currentViewMode = urlView;
         document.querySelectorAll('.view-tab').forEach(t => {
           t.classList.toggle('active', t.dataset.viewMode === urlView);
@@ -6899,6 +7112,7 @@
           if (gcont) gcont.style.display = 'none';
           loadEvolutionTimeline();
         }
+        if (urlView === 'exhibitions') switchViewMode('exhibitions');
       }
       const urlMood = urlParams.get('mood');
       if (urlMood) {
@@ -6910,6 +7124,7 @@
 
       // Initialize
       loadStats();
+      hangCurrentShow();
       loadImages().then(() => {
         // Populate LoRA filter after images are loaded
         populateLoRAFilter();
@@ -7053,6 +7268,10 @@
       let currentSessionId = null;
       var _authRequired = false;
 
+      function isVisitor() {
+        return document.body.classList.contains("is-visitor");
+      }
+
       function lumiraApiHeaders(extra) {
         var headers = Object.assign({ "Content-Type": "application/json" }, extra || {});
         if (_authRequired) {
@@ -7076,6 +7295,11 @@
         .then(function (res) { return res.json(); })
         .then(function (data) {
           _authRequired = !!data.auth_required;
+          document.body.classList.toggle(
+            "is-visitor",
+            _authRequired && !sessionStorage.getItem("lumira_api_key"),
+          );
+          document.getElementById("creation-fab").hidden = isVisitor();
         })
         .catch(function () {});
 
@@ -7402,22 +7626,6 @@
         });
       })();
 
-      // ===== AWWWARDS: Page loader =====
-      (function () {
-        function dismissPageLoader() {
-          var loader = document.getElementById("page-loader");
-          if (!loader || loader.classList.contains("loaded")) return;
-          loader.classList.add("loaded");
-          setTimeout(function () {
-            loader.classList.add("loaded-done");
-          }, 750);
-        }
-        window.addEventListener("load", function () {
-          setTimeout(dismissPageLoader, 600);
-        });
-        setTimeout(dismissPageLoader, 2500);
-      })();
-
       // ===== AWWWARDS: Custom cursor (pointer devices only) =====
       (function () {
         // Without this guard the rAF loop below ran forever on touch devices
@@ -7500,6 +7708,8 @@
           "bulkToggleFeatured",
           "cancelGeneration",
           "clearFilters",
+          "browseAllWork",
+          "loadImages",
           "clearSelection",
           "closeModal",
           "closeShortcutsModal",

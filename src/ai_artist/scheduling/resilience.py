@@ -285,7 +285,6 @@ class StateBackup(BaseModel):
     energy: float
     recent_subjects: list[str] = Field(default_factory=list)
     recent_styles: list[str] = Field(default_factory=list)
-    active_series: list[dict[str, Any]] = Field(default_factory=list)
     drive_states: dict[str, float] = Field(default_factory=dict)
     creation_count: int = 0
     last_creation_time: datetime | None = None
@@ -351,7 +350,6 @@ class StatePersistence:
         self,
         mood_system: Any,
         desire_engine: Any | None = None,
-        narrative_engine: Any | None = None,
         creation_count: int = 0,
     ) -> StateBackup:
         """Create a state backup.
@@ -359,7 +357,6 @@ class StatePersistence:
         Args:
             mood_system: Current mood system
             desire_engine: Optional desire engine
-            narrative_engine: Optional narrative engine
             creation_count: Total creations
 
         Returns:
@@ -379,18 +376,6 @@ class StatePersistence:
             }
             backup.recent_subjects = desire_engine.get_recent_subjects(5)
             backup.recent_styles = desire_engine.get_recent_styles(5)
-
-        # Add narrative engine state
-        if narrative_engine:
-            backup.active_series = [
-                {
-                    "series_id": s.series_id,
-                    "title": s.title,
-                    "theme": s.theme,
-                    "progress": f"{len(s.completed_works)}/{s.planned_count}",
-                }
-                for s in narrative_engine.get_active_series()
-            ]
 
         self._backup_history.append(backup)
         self._last_backup = datetime.now(UTC)
@@ -506,13 +491,11 @@ class ResilientAutonomyRunner:
         scheduler: Any,
         mood_system: Any,
         desire_engine: Any | None = None,
-        narrative_engine: Any | None = None,
         state_persistence: StatePersistence | None = None,
     ):
         self.scheduler = scheduler
         self.mood_system = mood_system
         self.desire_engine = desire_engine
-        self.narrative_engine = narrative_engine
         self.state_persistence = state_persistence or StatePersistence()
 
         # Circuit breakers for external services
@@ -566,7 +549,6 @@ class ResilientAutonomyRunner:
         self.state_persistence.create_backup(
             mood_system=self.mood_system,
             desire_engine=self.desire_engine,
-            narrative_engine=self.narrative_engine,
             creation_count=self.creation_count,
         )
 
@@ -587,7 +569,6 @@ class ResilientAutonomyRunner:
                     self.state_persistence.create_backup(
                         mood_system=self.mood_system,
                         desire_engine=self.desire_engine,
-                        narrative_engine=self.narrative_engine,
                         creation_count=self.creation_count,
                     )
 

@@ -548,8 +548,19 @@ class MoodSystem:
         self.last_update = now
 
     def _decay_to_neutral(self) -> None:
-        """Shift to a neutral mood when intensity fades."""
-        if self.current_mood not in NEUTRAL_MOODS:
+        """Move on when intensity fades: strong moods calm, calm moods wake.
+
+        A calm mood has no neutral left to fall to. Without the wake it stays
+        at zero intensity for good, and every work comes out of the same mood.
+        """
+        if self.current_mood in NEUTRAL_MOODS:
+            self._shift_mood()
+            self.mood_intensity = 0.5
+            self.energy_level = max(0.5, self.energy_level)
+            self.style_axes = StyleAxes.from_mood(
+                self.current_mood, self.mood_intensity
+            )
+        else:
             old_mood = self.current_mood
             self.current_mood = random.choice(NEUTRAL_MOODS)
             self.mood_intensity = 0.5  # Reset to moderate intensity
@@ -626,15 +637,30 @@ class MoodSystem:
         """Shift to a new mood organically."""
         # Similar moods are more likely to transition
         mood_transitions = {
-            Mood.CONTEMPLATIVE: [Mood.SERENE, Mood.INTROSPECTIVE, Mood.MELANCHOLIC],
+            Mood.CONTEMPLATIVE: [
+                Mood.SERENE,
+                Mood.INTROSPECTIVE,
+                Mood.MELANCHOLIC,
+                Mood.RESTLESS,
+            ],
             Mood.CHAOTIC: [Mood.REBELLIOUS, Mood.ENERGIZED, Mood.RESTLESS],
             Mood.MELANCHOLIC: [Mood.CONTEMPLATIVE, Mood.INTROSPECTIVE, Mood.SERENE],
             Mood.ENERGIZED: [Mood.PLAYFUL, Mood.BOLD, Mood.CHAOTIC],
             Mood.REBELLIOUS: [Mood.CHAOTIC, Mood.BOLD, Mood.RESTLESS],
-            Mood.SERENE: [Mood.CONTEMPLATIVE, Mood.PLAYFUL, Mood.INTROSPECTIVE],
+            Mood.SERENE: [
+                Mood.CONTEMPLATIVE,
+                Mood.PLAYFUL,
+                Mood.INTROSPECTIVE,
+                Mood.ENERGIZED,
+            ],
             Mood.RESTLESS: [Mood.CHAOTIC, Mood.REBELLIOUS, Mood.INTROSPECTIVE],
             Mood.PLAYFUL: [Mood.ENERGIZED, Mood.SERENE, Mood.BOLD],
-            Mood.INTROSPECTIVE: [Mood.CONTEMPLATIVE, Mood.MELANCHOLIC, Mood.SERENE],
+            Mood.INTROSPECTIVE: [
+                Mood.CONTEMPLATIVE,
+                Mood.MELANCHOLIC,
+                Mood.SERENE,
+                Mood.REBELLIOUS,
+            ],
             Mood.BOLD: [Mood.REBELLIOUS, Mood.ENERGIZED, Mood.PLAYFUL],
         }
 
@@ -1166,61 +1192,61 @@ MOOD_STYLE_PREFERENCES: dict[Mood, dict[str, Any]] = {
         "preferred_styles": ["impressionism", "soft focus photography", "watercolor"],
         "preferred_lighting": ["soft", "diffused", "golden hour"],
         "preferred_techniques": ["watercolor", "soft pastel", "ink wash"],
-        "composition": "symmetric",
+        "compositions": ["wide open", "low horizon", "asymmetric"],
     },
     Mood.ENERGIZED: {
         "preferred_styles": ["pop art", "dynamic composition", "vivid realism"],
         "preferred_lighting": ["bright", "direct", "high-key"],
         "preferred_techniques": ["acrylic", "digital painting", "screen print"],
-        "composition": "dynamic",
+        "compositions": ["dynamic", "diagonal", "cropped close"],
     },
     Mood.MELANCHOLIC: {
         "preferred_styles": ["impressionism", "expressionism", "muted realism"],
         "preferred_lighting": ["overcast", "low-key", "twilight"],
         "preferred_techniques": ["oil painting", "charcoal", "wet-on-wet"],
-        "composition": "asymmetric",
+        "compositions": ["asymmetric", "figure at the edge", "wide open"],
     },
     Mood.CHAOTIC: {
         "preferred_styles": ["abstract expressionism", "glitch art", "cubism"],
         "preferred_lighting": ["harsh", "strobe", "neon"],
         "preferred_techniques": ["splatter", "digital collage", "mixed media"],
-        "composition": "dynamic",
+        "compositions": ["dynamic", "crowded all-over", "tilted"],
     },
     Mood.CONTEMPLATIVE: {
         "preferred_styles": ["minimalism", "atmospheric realism", "symbolism"],
         "preferred_lighting": ["candlelight", "soft ambient", "dusk"],
         "preferred_techniques": ["graphite", "ink", "mezzotint"],
-        "composition": "centered",
+        "compositions": ["off-centre", "sparse", "close-up detail"],
     },
     Mood.REBELLIOUS: {
         "preferred_styles": ["street art", "punk collage", "neo-expressionism"],
         "preferred_lighting": ["harsh contrast", "spotlight", "underlit"],
         "preferred_techniques": ["spray paint", "stencil", "woodcut"],
-        "composition": "asymmetric",
+        "compositions": ["asymmetric", "tilted", "cropped close"],
     },
     Mood.PLAYFUL: {
         "preferred_styles": ["illustration", "cartoon", "naive art"],
         "preferred_lighting": ["bright", "even", "colorful"],
         "preferred_techniques": ["gouache", "crayon", "vector art"],
-        "composition": "dynamic",
+        "compositions": ["dynamic", "scattered", "seen from above"],
     },
     Mood.RESTLESS: {
         "preferred_styles": ["futurism", "motion blur photography", "sketch"],
         "preferred_lighting": ["shifting", "dappled", "transitional"],
         "preferred_techniques": ["quick sketch", "monotype", "gestural mark-making"],
-        "composition": "asymmetric",
+        "compositions": ["asymmetric", "diagonal", "cropped close"],
     },
     Mood.INTROSPECTIVE: {
         "preferred_styles": ["surrealism", "symbolic realism", "chiaroscuro"],
         "preferred_lighting": ["Rembrandt", "single source", "dramatic shadow"],
         "preferred_techniques": ["oil painting", "etching", "silverpoint"],
-        "composition": "centered",
+        "compositions": ["close-up detail", "framed through a doorway", "off-centre"],
     },
     Mood.BOLD: {
         "preferred_styles": ["heroic realism", "high contrast", "art deco"],
         "preferred_lighting": ["dramatic", "rim light", "golden"],
         "preferred_techniques": ["palette knife", "bold brushwork", "linocut"],
-        "composition": "symmetric",
+        "compositions": ["monumental low-angle", "symmetric", "cropped close"],
     },
 }
 
@@ -1281,15 +1307,17 @@ def get_mood_style_preferences(mood: Mood) -> dict[str, Any]:
 
     Returns:
         Dict with keys ``preferred_styles``, ``preferred_lighting``,
-        ``preferred_techniques``, and ``composition``
-        (symmetric/asymmetric/centered/dynamic).
+        ``preferred_techniques``, and ``composition``. The composition is
+        drawn afresh on every call: one fixed layout per mood made every
+        serene piece symmetrical.
     """
-    return MOOD_STYLE_PREFERENCES.get(
+    prefs = MOOD_STYLE_PREFERENCES.get(
         mood,
         {
             "preferred_styles": ["digital art"],
             "preferred_lighting": ["natural"],
             "preferred_techniques": ["digital painting"],
-            "composition": "centered",
+            "compositions": ["asymmetric", "off-centre", "wide open"],
         },
     )
+    return {**prefs, "composition": random.choice(prefs["compositions"])}

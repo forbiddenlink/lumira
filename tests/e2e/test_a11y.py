@@ -11,11 +11,12 @@ The scan runs at both a desktop and a phone viewport because several of these
 only reproduced at one of the two.
 """
 
+from collections.abc import Callable
 from typing import Any
 
 import pytest
 from axe_playwright_python.sync_playwright import Axe
-from playwright.sync_api import Page
+from playwright.sync_api import Page, Route
 
 # WCAG 2.0/2.1 level A and AA. Best-practice rules are deliberately excluded:
 # they are advisory, and a gate that fails on advice gets switched off.
@@ -42,10 +43,6 @@ def axe() -> Axe:
 def _settle(page: Page, base_url: str, path: str) -> None:
     page.goto(f"{base_url}{path}", wait_until="domcontentloaded")
     page.wait_for_timeout(1500)
-    page.evaluate(
-        "() => { const el = document.getElementById('page-loader');"
-        " if (el) el.classList.add('loaded'); }"
-    )
 
 
 def _format(violations: list[dict[str, Any]]) -> str:
@@ -76,6 +73,49 @@ def test_no_wcag_violations_mobile(
     axe: Axe, mobile_page: Page, base_url: str, path: str
 ) -> None:
     _scan(axe, mobile_page, base_url, path)
+
+
+MOODS = [
+    "contemplative",
+    "chaotic",
+    "melancholic",
+    "energized",
+    "rebellious",
+    "serene",
+    "restless",
+    "playful",
+    "introspective",
+    "bold",
+]
+
+
+def _reply_with(payload: dict[str, Any]) -> Callable[[Route], None]:
+    return lambda route: route.fulfill(json=payload)
+
+
+@pytest.mark.parametrize("path", ["/", "/lumira"])
+def test_text_is_readable_in_every_mood(
+    axe: Axe, page_with_server: Page, base_url: str, path: str
+) -> None:
+    """The accent follows her mood, so one random mood proves nothing."""
+    page = page_with_server
+    state = page.request.get(f"{base_url}/api/lumira/state").json()
+    failures = []
+    for mood in MOODS:
+        page.unroute("**/api/lumira/state*")
+        page.route("**/api/lumira/state*", _reply_with({**state, "mood": mood}))
+        _settle(page, base_url, path)
+        shown = page.evaluate(
+            "() => document.documentElement.dataset.mood"
+            " || document.body.dataset.mood"
+        )
+        assert shown == mood, f"{path} shows {shown}, not {mood}"
+        results = axe.run(
+            page, options={"runOnly": {"type": "rule", "values": ["color-contrast"]}}
+        )
+        if violations := results.response["violations"]:
+            failures.append(f"{mood}:\n{_format(violations)}")
+    assert not failures, "\n".join(failures)
 
 
 @pytest.mark.parametrize("path", SCANNED_PATHS)

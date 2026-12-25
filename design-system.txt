@@ -54,7 +54,7 @@ own 20% wash. Render mood color as a tint and mix the label toward --text-main
 - --radius-sm 6px, --radius-md 10px, --radius-lg 16px
 - --ease-out cubic-bezier(0.16,1,0.3,1); --xp-bar gradient
 
-## Fonts (Google Fonts <link> — "atelier, not Inter/AI-default")
+## Fonts (self-hosted in static/fonts, no Google request)
 - Display: Fraunces — --font-display ("Fraunces","Times New Roman",serif)
 - UI: Figtree — --font-ui ("Figtree",system-ui,sans-serif)
 

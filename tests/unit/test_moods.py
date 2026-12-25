@@ -117,15 +117,30 @@ class TestMoodSystem:
         """Test that mood transitions follow defined pathways."""
         # Test each mood's possible transitions
         transitions = {
-            Mood.CONTEMPLATIVE: [Mood.SERENE, Mood.INTROSPECTIVE, Mood.MELANCHOLIC],
+            Mood.CONTEMPLATIVE: [
+                Mood.SERENE,
+                Mood.INTROSPECTIVE,
+                Mood.MELANCHOLIC,
+                Mood.RESTLESS,
+            ],
             Mood.CHAOTIC: [Mood.REBELLIOUS, Mood.ENERGIZED, Mood.RESTLESS],
             Mood.MELANCHOLIC: [Mood.CONTEMPLATIVE, Mood.INTROSPECTIVE, Mood.SERENE],
             Mood.ENERGIZED: [Mood.PLAYFUL, Mood.BOLD, Mood.CHAOTIC],
             Mood.REBELLIOUS: [Mood.CHAOTIC, Mood.BOLD, Mood.RESTLESS],
-            Mood.SERENE: [Mood.CONTEMPLATIVE, Mood.PLAYFUL, Mood.INTROSPECTIVE],
+            Mood.SERENE: [
+                Mood.CONTEMPLATIVE,
+                Mood.PLAYFUL,
+                Mood.INTROSPECTIVE,
+                Mood.ENERGIZED,
+            ],
             Mood.RESTLESS: [Mood.CHAOTIC, Mood.REBELLIOUS, Mood.INTROSPECTIVE],
             Mood.PLAYFUL: [Mood.ENERGIZED, Mood.SERENE, Mood.BOLD],
-            Mood.INTROSPECTIVE: [Mood.CONTEMPLATIVE, Mood.MELANCHOLIC, Mood.SERENE],
+            Mood.INTROSPECTIVE: [
+                Mood.CONTEMPLATIVE,
+                Mood.MELANCHOLIC,
+                Mood.SERENE,
+                Mood.REBELLIOUS,
+            ],
             Mood.BOLD: [Mood.REBELLIOUS, Mood.ENERGIZED, Mood.PLAYFUL],
         }
 
@@ -514,14 +529,29 @@ class TestMoodDecay:
         assert mood_system.current_mood in NEUTRAL_MOODS
         assert mood_system.mood_intensity == 0.5  # Reset to moderate
 
-    def test_neutral_moods_dont_decay_to_neutral(self, mood_system):
-        """Test that neutral moods don't shift when intensity is low."""
-        mood_system.current_mood = Mood.CONTEMPLATIVE  # Already neutral
-        mood_system.mood_intensity = 0.2
-        original_mood = mood_system.current_mood
-        mood_system._decay_to_neutral()
+    def test_faded_calm_mood_wakes_into_another_mood(self, mood_system):
+        """Production sat at serene, intensity 0, energy 0.2 for good."""
+        mood_system.current_mood = Mood.SERENE
+        mood_system.mood_intensity = 0.05
+        mood_system.energy_level = 0.2
+        mood_system.last_update = datetime.now() - timedelta(hours=48)
+        mood_system.apply_decay()
 
-        assert mood_system.current_mood == original_mood
+        assert mood_system.current_mood != Mood.SERENE
+        assert mood_system.mood_intensity == 0.5
+        assert mood_system.energy_level >= 0.5
+
+    def test_months_of_fading_visit_more_than_the_calm_moods(self, mood_system):
+        """Fading alone must be able to lead out of the calm moods."""
+        mood_system.current_mood = Mood.SERENE
+        seen = set()
+        for _ in range(200):
+            mood_system.last_update = datetime.now() - timedelta(hours=48)
+            mood_system.apply_decay()
+            seen.add(mood_system.current_mood)
+
+        assert seen - set(NEUTRAL_MOODS)
+        assert len(seen) >= 6
 
 
 class TestMoodIntensity:

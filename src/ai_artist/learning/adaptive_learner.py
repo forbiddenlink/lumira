@@ -264,7 +264,7 @@ class AdaptiveLearner:
         if stats.get("status") == "no_data":
             return {
                 "status": "no_data",
-                "narrative": "Still gathering taste — love a few pieces to teach me.",
+                "narrative": "Still gathering taste. Love a few pieces to teach me.",
                 "top_moods": [],
                 "top_motifs": [],
                 "preferred_model": None,
@@ -301,7 +301,7 @@ class AdaptiveLearner:
         narrative = (
             "Taste shift: " + " · ".join(parts)
             if parts
-            else "Learning from your loves — keep teaching me."
+            else "Learning from your loves. Keep teaching me."
         )
 
         return {
@@ -335,10 +335,10 @@ class AdaptiveLearner:
 
         # Convert to action-like score (-1 to 1)
         # Critic scores above 0.6 are treated as positive, below 0.4 as negative
-        if critic_score >= 0.7:
-            action = "like"
-        elif critic_score >= 0.85:
+        if critic_score >= 0.85:
             action = "love"
+        elif critic_score >= 0.7:
+            action = "like"
         elif critic_score <= 0.3:
             action = "delete"
         elif critic_score <= 0.45:

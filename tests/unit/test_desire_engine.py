@@ -280,3 +280,37 @@ class TestNoveltyScoring:
         assert "drive_balance" in context
         assert "sunset" in context["recent_subjects"]
         assert "abstract" in context["recent_styles"]
+
+
+class TestSessionExpression:
+    """A session must quiet the drives it expressed, not the loudest one."""
+
+    def _engine(self) -> DesireEngine:
+        engine = DesireEngine(persist=False)
+        for drive in engine.drives.values():
+            drive.intensity = 0.6
+        return engine
+
+    def test_express_satisfies_the_named_drives_only(self) -> None:
+        engine = self._engine()
+        engine.express(
+            ("series_continuation", "thematic_continuation"),
+            subject="harbor",
+            style="ink",
+        )
+        assert engine.drives["series_continuation"].intensity < 0.6
+        assert engine.drives["thematic_continuation"].intensity < 0.6
+        assert engine.drives["novelty"].intensity == pytest.approx(0.6, abs=0.01)
+        assert len(engine.subject_usage["harbor"]) == 1
+
+    def test_express_without_names_satisfies_the_strongest(self) -> None:
+        engine = self._engine()
+        engine.express((), subject="harbor")
+        assert sum(d.satisfaction_count for d in engine.drives.values()) == 1
+
+    def test_desire_can_be_limited_to_the_session_drives(self) -> None:
+        engine = self._engine()
+        engine.drives["novelty"].intensity = 1.0
+        assert engine.get_strongest_desire(("exploration",)).drive_name == (
+            "exploration"
+        )

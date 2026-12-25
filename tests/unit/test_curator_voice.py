@@ -55,3 +55,18 @@ def test_index_creation_links_neighbors_and_curator_cites_them():
         style="watercolor",
     )
     assert "harbor" in note.lower() or "neighbor" in note.lower() or "«" in note
+
+
+def test_curator_does_not_name_one_subject_twice(monkeypatch):
+    from unittest.mock import MagicMock
+
+    from ai_artist.knowledge import graph_client
+
+    graph = MagicMock()
+    graph.get_creative_suggestions.return_value = {
+        "suggested_subjects": [{"name": "a red kite"}, {"name": "a red kite"}],
+        "suggested_styles": [],
+    }
+    monkeypatch.setattr(graph_client, "_knowledge_graph", graph)
+    note = compose_curator_voice(mood="serene")
+    assert note.count("a red kite") == 1

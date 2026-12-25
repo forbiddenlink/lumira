@@ -2,15 +2,25 @@
 
 from unittest.mock import patch
 
+import pytest
 from fastapi.testclient import TestClient
 
 from ai_artist.db.models import Base, GeneratedImage
 from ai_artist.db.session import create_db_engine, create_session_factory
+from ai_artist.gallery.manager import GalleryManager
+from ai_artist.web import dependencies
 from ai_artist.web.app import app
 
 
 class TestPages:
     """Tests for server-rendered page responses."""
+
+    @pytest.fixture(autouse=True)
+    def _gallery(self, tmp_path, monkeypatch):
+        """Startup sets the gallery; without it a page answers 503."""
+        root = tmp_path / "gallery"
+        monkeypatch.setattr(dependencies, "_gallery_manager", GalleryManager(root))
+        monkeypatch.setattr(dependencies, "_gallery_path", str(root))
 
     def test_root_page_exposes_search_and_gallery_shell(self):
         client = TestClient(app)
