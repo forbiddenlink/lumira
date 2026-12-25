@@ -88,6 +88,19 @@ def test_a_visitor_is_not_offered_the_owners_tools(page: Page, base_url: str):
     assert prompts == []
 
 
+def test_a_visitor_can_only_share_what_is_published(page: Page, base_url: str):
+    _open_with_auth(page, base_url)
+
+    page.evaluate("allImages[0].is_public = false; openModal(allImages[0])")
+    share = page.locator("#modal-actions [data-action=shareArtwork]")
+    expect(share).to_have_css("display", "none")
+
+    page.evaluate(
+        "Object.assign(allImages[0], {is_public: true, share_id: 'abc'}); openModal(allImages[0])"
+    )
+    expect(share).not_to_have_css("display", "none")
+
+
 def test_the_owner_keeps_the_tools(page: Page, base_url: str):
     page.add_init_script("sessionStorage.setItem('lumira_api_key', 'e2e-key')")
     _open_with_auth(page, base_url)

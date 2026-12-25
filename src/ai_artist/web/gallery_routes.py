@@ -715,6 +715,7 @@ def publish_to_gallery(
     publish_req: PublishRequest,
     db: DbSession,
     gallery_path: GalleryPathDep,
+    _auth: GenerationAuthDep,
 ) -> PublishResponse:
     """Publish an image to the public share gallery."""
     image = _resolve_image_for_publish(

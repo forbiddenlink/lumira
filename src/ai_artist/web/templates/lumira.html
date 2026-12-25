@@ -1396,6 +1396,7 @@
          owner-only tools are gone, not greyed out. */
       body.is-visitor .request-section > :not(.studio-auth-notice),
       body.is-visitor #create-btn,
+      body.is-visitor .owner-only,
       body.is-visitor [data-action="forceEvolve"] {
         display: none;
       }
@@ -3232,7 +3233,7 @@
               >
                 <i data-lucide="download"></i> Download
               </button>
-              <button class="action-btn" data-action="shareArtwork" title="Share">
+              <button class="action-btn" id="lb-share" data-action="shareArtwork" title="Share">
                 <i data-lucide="share-2"></i> Share
               </button>
             </div>
@@ -4257,6 +4258,13 @@
           imgSrc = "/" + imgSrc;
         }
 
+        // Sharing an unpublished work publishes it, which only the owner can do.
+        document
+          .getElementById("lb-share")
+          .classList.toggle(
+            "owner-only",
+            !(painting.share_id && painting.is_public),
+          );
         document.getElementById("lb-img").src = imgSrc || "";
         document.getElementById("lb-title").textContent =
           painting.subject || "Untitled";

@@ -6399,6 +6399,7 @@
           shareBtn.className = "action-btn";
           shareBtn.innerHTML =
             '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"></path><polyline points="16 6 12 2 8 6"></polyline><line x1="12" y1="2" x2="12" y2="15"></line></svg>';
+          if (!isPublished(image)) shareBtn.classList.add("owner-only");
           shareBtn.title = "Share";
           shareBtn.setAttribute("aria-label", shareBtn.title);
           shareBtn.onclick = (e) => {
@@ -6552,7 +6553,7 @@
         const safePath = escapeHtml(imagePath);
         const safeName = escapeHtml(image.filename || "");
         modalActions.innerHTML = `
-                <button class="modal-btn modal-btn-primary" data-action="shareArtwork">
+                <button class="modal-btn modal-btn-primary${isPublished(image) ? "" : " owner-only"}" data-action="shareArtwork">
                     Share
                 </button>
                 <button class="modal-btn" data-action="loveModalImage">
@@ -6685,7 +6686,7 @@
         const image = getModalImage();
         try {
           let shareUrl;
-          if (image.share_id && image.is_public) {
+          if (isPublished(image)) {
             shareUrl = window.location.origin + '/share/' + image.share_id;
           } else {
             const body = {};
@@ -6697,7 +6698,7 @@
             }
             const resp = await fetch('/api/gallery/publish', {
               method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
+              headers: lumiraApiHeaders(),
               body: JSON.stringify(body),
             });
             if (!resp.ok) {
@@ -7267,6 +7268,11 @@
 
       let currentSessionId = null;
       var _authRequired = false;
+
+      // Sharing an unpublished work publishes it, which only the owner can do.
+      function isPublished(image) {
+        return Boolean(image.share_id && image.is_public);
+      }
 
       function isVisitor() {
         return document.body.classList.contains("is-visitor");
