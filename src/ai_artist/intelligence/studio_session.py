@@ -363,7 +363,7 @@ def same_subject(first: str | None, second: str | None) -> bool:
 
 
 def overused_motifs(
-    prompts: list[str], *, share: float = 0.5, limit: int = 8
+    prompts: list[str], *, share: float = 0.5, limit: int = 20
 ) -> list[str]:
     """Motifs in at least ``share`` of recent prompts, most common first.
 
@@ -378,6 +378,11 @@ def overused_motifs(
     bar = len(prompts) * share
     ranked = sorted(counts.items(), key=lambda item: (-item[1], item[0]))
     return [word for word, count in ranked if count >= bar][:limit]
+
+
+def without_motifs(items: list[str], motifs: list[str]) -> list[str]:
+    """The items that mention none of the motifs."""
+    return [item for item in items if not _content_words(item) & set(motifs)]
 
 
 def looks_like_slop(prompt: str | None) -> bool:

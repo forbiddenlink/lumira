@@ -367,3 +367,36 @@ def test_a_visitor_may_still_ask_for_a_resting_motif():
     mind = _mind_with_history(["an amber lantern in fog"] * 6)
     prompt = mind._build_context_prompt({"user_request": "a lantern"})
     assert "RESTING MOTIFS" not in prompt
+
+
+HABIT = "pale mint sky, ivory mist, negative space, wabi-sabi paper, one amber lamp"
+
+
+def test_her_mood_does_not_ask_for_what_she_is_resting():
+    mind = _mind_with_history([HABIT] * 6)
+    mind.mood_system.current_mood = Mood.SERENE
+    affinities = mind._build_context_prompt({}).split("MOOD AFFINITIES")[1]
+    palette = affinities.split("- Color palette:")[1].split("(saturation")[0]
+    assert palette.strip() == "soft blue"
+
+
+def test_a_palette_she_has_worn_out_becomes_her_choice():
+    mind = _mind_with_history([f"{HABIT}, soft blue"] * 6)
+    mind.mood_system.current_mood = Mood.SERENE
+    prompt = mind._build_context_prompt({})
+    assert "Color palette: your choice, unlike your recent work" in prompt
+
+
+def test_her_profile_does_not_ask_for_what_she_is_resting():
+    system = _mind_with_history([HABIT] * 6)._build_system_prompt()
+    assert "negative space" not in system
+    assert "Wabi-sabi" not in system
+    assert "Synesthesia" in system
+
+
+def test_resting_motifs_have_the_last_word():
+    mind = _mind_with_history([HABIT] * 6)
+    prompt = mind._build_context_prompt(
+        {"session_mode": "novelty", "hypothesis": "one amber lamp again"}
+    )
+    assert prompt.index("RESTING MOTIFS") > prompt.index("one amber lamp again")
