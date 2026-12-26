@@ -34,6 +34,21 @@ class TestVectorMemory:
         stats = memory.get_stats()
         assert stats["creations_count"] == 1
 
+    def test_a_piece_nobody_scored_is_not_stored_as_a_zero(self, memory):
+        for name, score in (("seen", 0.8), ("unseen", None)):
+            memory.add_creation(
+                creation_id=name,
+                prompt="p",
+                subject="s",
+                style="st",
+                mood="serene",
+                quality_score=score,
+            )
+        stored = memory.creations.get(ids=["seen", "unseen"])
+        by_id = dict(zip(stored["ids"], stored["metadatas"], strict=True))
+        assert by_id["seen"]["quality_score"] == 0.8
+        assert "quality_score" not in by_id["unseen"]
+
     def test_search_creations(self, memory):
         """Test semantic search over creations."""
         # Add some creations

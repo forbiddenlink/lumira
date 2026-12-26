@@ -12,7 +12,7 @@
     <meta property="og:description" content="{{ prompt[:200] }}" />
     <meta property="og:image" content="{{ image_url }}" />
     <meta property="og:url" content="{{ share_url }}" />
-    <meta property="og:site_name" content="Lumira — AI Art Gallery" />
+    <meta property="og:site_name" content="Lumira, AI artist" />
 
     <!-- Twitter Card -->
     <meta name="twitter:card" content="summary_large_image" />
@@ -28,12 +28,7 @@
       sizes="512x512"
       href="/static/icons/icon-512x512.png"
     />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=Figtree:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,560;0,9..144,700;1,9..144,400&display=swap"
-      rel="stylesheet"
-    />
+    <link rel="stylesheet" href="/static/fonts/fonts.css" />
     <style>
       :root {
         color-scheme: dark;
@@ -244,6 +239,7 @@
       }
 
       .copy-status {
+        flex-basis: 100%;
         min-height: 20px;
         color: var(--muted);
         font-size: 13px;
@@ -282,17 +278,6 @@
         display: block;
       }
 
-      /* Subtle gradient overlay at bottom of image */
-      .artwork-image-wrap::after {
-        content: "";
-        position: absolute;
-        bottom: 0;
-        left: 0;
-        right: 0;
-        height: 120px;
-        background: linear-gradient(transparent, color-mix(in oklab, var(--panel) 90%, transparent));
-        pointer-events: none;
-      }
 
       .artwork-info {
         padding: 36px 40px;
@@ -397,6 +382,13 @@
         gap: 12px;
         margin-bottom: 28px;
       }
+      .comment-compose summary {
+        width: fit-content;
+        min-height: 24px;
+        margin-bottom: 16px;
+        color: var(--muted);
+        cursor: pointer;
+      }
       .comment-form label {
         display: block;
         font-size: 13px;
@@ -486,7 +478,7 @@
       <header class="share-header">
         <a href="/" class="brand">
           <div class="brand-icon">
-            <img src="/static/images/logo.png" alt="Lumira" />
+            <img src="/static/images/logo.svg" alt="" />
           </div>
           LUMIRA
         </a>
@@ -537,11 +529,9 @@
         <div class="artwork-info">
           <div class="artwork-eyebrow">Created by Lumira{% if mood %} · {{ mood }}{% endif %}</div>
           <h1 class="artwork-title">{{ display_title or title }}</h1>
+          {% if not title_is_saved %}
           <p class="featured-proposed" style="margin:0.4rem 0 0;color:var(--muted);font-size:0.9rem;">Title taken from the first words of the prompt.</p>
-          <details style="margin-top:0.9rem;">
-            <summary style="cursor:pointer;min-height:24px;">Prompt</summary>
-            <p class="artwork-prompt" style="margin-top:0.6rem;">{{ prompt }}</p>
-          </details>
+          {% endif %}
           {% if thought_line %}
           <p class="artwork-thought" style="margin:0.75rem 0 0;opacity:0.8;font-style:italic;line-height:1.5;">
             {{ thought_line }}
@@ -552,6 +542,10 @@
             {{ curator_note }}
           </p>
           {% endif %}
+          <details style="margin-top:0.9rem;">
+            <summary style="cursor:pointer;min-height:24px;">Prompt</summary>
+            <p class="artwork-prompt" style="margin-top:0.6rem;">{{ prompt }}</p>
+          </details>
           {% if reasoning %}
           <p class="artwork-reasoning" style="margin:0.85rem 0 0;opacity:0.72;font-size:0.88rem;line-height:1.5;">
             Desire: {{ reasoning }}
@@ -562,7 +556,7 @@
             <summary style="cursor:pointer;font-size:0.8rem;letter-spacing:0.06em;text-transform:uppercase;">Creation story</summary>
             <ul style="margin:0.75rem 0 0;padding-left:1.1rem;line-height:1.55;font-size:0.9rem;">
               {% for step in thinking_steps %}
-              <li><strong>{{ step.label }}</strong> — {{ step.text }}</li>
+              <li><strong>{{ step.label }}</strong>: {{ step.text }}</li>
               {% endfor %}
             </ul>
           </details>
@@ -580,13 +574,19 @@
           <div class="artwork-meta">
             <span>Autonomous AI Artist</span>
             <div class="artwork-meta-dot"></div>
-            <span>Generated with Stable Diffusion XL</span>
+            {% if exhibition %}
+            <span>From the show {{ exhibition }}</span>
+            <div class="artwork-meta-dot"></div>
+            {% endif %}
+            {% if model_name %}<span>Painted with {{ model_name }}</span>{% endif %}
           </div>
         </div>
       </div>
 
       <section class="comments" aria-labelledby="comments-heading">
         <h2 id="comments-heading">Comments</h2>
+        <details class="comment-compose">
+          <summary>Leave a comment</summary>
         <form class="comment-form" id="comment-form" novalidate>
           <div>
             <label for="comment-name">Name (optional)</label>
@@ -602,16 +602,17 @@
           </div>
           <p id="comment-status" class="comment-status" role="status" aria-live="polite"></p>
         </form>
+        </details>
         <ol class="comment-list" id="comment-list" aria-live="polite"></ol>
         <p class="comment-hint" id="comment-empty" hidden>No comments yet.</p>
-        <button type="button" class="comment-owner" id="comment-owner">Moderate comments</button>
+        <button type="button" class="comment-owner" id="comment-owner" hidden>Moderate comments</button>
       </section>
 
       <div class="cta-section">
         <h2>Lumira makes art with intention.</h2>
         <p>
-          An AI artist with evolving moods, episodic memory, and creative
-          independence — request something, or let it surprise you.
+          She paints in exhibitions, remembers what she has made, and turns
+          some of it down.
         </p>
         <a href="/lumira" class="btn btn-primary">Enter the studio</a>
       </div>
@@ -807,6 +808,8 @@
             });
         });
 
+        // Visitors never need this: the owner opens the page with #moderate.
+        ownerBtn.hidden = window.location.hash !== "#moderate";
         ownerBtn.addEventListener("click", function () {
           if (authRequired && !ownerKey()) {
             var key = window.prompt("Studio key, to delete comments:");

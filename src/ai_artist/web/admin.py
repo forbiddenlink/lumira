@@ -13,8 +13,10 @@ from sqlalchemy.orm import Session
 
 from ..db.models import GeneratedImage
 from ..db.session import get_db
+from ..gallery.thumbnails import delete_thumbnails
 from ..utils.logging import get_logger
-from .dependencies import require_api_key
+from .dependencies import GalleryPathDep, require_api_key
+from .helpers import resolve_gallery_file_path, resolve_within
 from .middleware import csp_nonce_context
 
 logger = get_logger(__name__)
@@ -260,6 +262,7 @@ async def get_system_info() -> dict[str, Any]:
 @router.delete("/artworks/{artwork_id}")
 def delete_artwork(
     artwork_id: str,
+    gallery_path: GalleryPathDep,
     db: Session = Depends(get_db),
 ) -> dict[str, str]:
     """Delete artwork.
@@ -281,12 +284,11 @@ def delete_artwork(
 
         # Delete image file if exists
         if artwork.filename:
-            from ..config import get_config
-
-            config = get_config()
-            gallery_path = Path(config.output.directory) / artwork.filename
-            if gallery_path.exists():
-                gallery_path.unlink()
+            relative = resolve_gallery_file_path(artwork.filename, gallery_path)
+            image_path = resolve_within(gallery_path, relative)
+            if image_path.is_file():
+                image_path.unlink()
+                delete_thumbnails(image_path, Path(gallery_path))
 
         db.delete(artwork)
         db.commit()

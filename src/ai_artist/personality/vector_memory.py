@@ -82,7 +82,7 @@ class VectorMemory:
         style: str,
         mood: str,
         reasoning: str = "",
-        quality_score: float = 0.0,
+        quality_score: float | None = None,
         metadata: dict[str, Any] | None = None,
     ) -> None:
         """Add a creation to vector memory.
@@ -94,7 +94,7 @@ class VectorMemory:
             style: Artistic style used
             mood: Mood during creation
             reasoning: Why this was created
-            quality_score: Quality assessment score
+            quality_score: Quality assessment score, None when nobody scored it
             metadata: Additional metadata
         """
         # Combine text for embedding
@@ -107,9 +107,10 @@ class VectorMemory:
             "subject": subject,
             "style": style,
             "mood": mood,
-            "quality_score": quality_score,
             "created_at": datetime.now().isoformat(),
         }
+        if quality_score is not None:
+            meta["quality_score"] = quality_score
         if metadata:
             # Filter to string values only (ChromaDB requirement)
             for k, v in metadata.items():
@@ -355,7 +356,7 @@ class VectorMemory:
                     style=params.get("style", ""),
                     mood=img.status or "",
                     reasoning=params.get("reasoning", ""),
-                    quality_score=img.final_score or 0.0,
+                    quality_score=img.final_score,
                 )
                 count += 1
             except Exception as e:

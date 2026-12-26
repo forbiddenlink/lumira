@@ -25,7 +25,7 @@ from ..db.models import (
 from ..db.session import get_db
 from ..utils.logging import get_logger
 from .dependencies import GalleryPathDep, GenerationAuthDep
-from .helpers import resolve_within
+from .helpers import REFUSED_PREFIX, resolve_within
 from .rate_limit import RATE_LIMIT_ENABLED, client_ip
 
 logger = get_logger(__name__)
@@ -224,6 +224,10 @@ def _resolve_image_for_publish(
     except ValueError as exc:
         raise HTTPException(status_code=400, detail="Invalid image path") from exc
     gallery_base = Path(os.path.realpath(gallery_path))
+
+    publishable = full_path.suffix.lower() in {".png", ".jpg", ".jpeg", ".webp"}
+    if not publishable or full_path.name.startswith(REFUSED_PREFIX):
+        raise HTTPException(status_code=400, detail="This file cannot be published")
 
     if not full_path.is_file():
         raise HTTPException(status_code=404, detail="Image file not found")
@@ -711,6 +715,7 @@ def publish_to_gallery(
     publish_req: PublishRequest,
     db: DbSession,
     gallery_path: GalleryPathDep,
+    _auth: GenerationAuthDep,
 ) -> PublishResponse:
     """Publish an image to the public share gallery."""
     image = _resolve_image_for_publish(

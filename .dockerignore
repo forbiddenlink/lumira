@@ -32,6 +32,7 @@ models/
 datasets/
 node_modules/
 data/vector_memory/
+data/exhibitions.json*
 data/*.db
 data/*.db-*
 logs/*.log

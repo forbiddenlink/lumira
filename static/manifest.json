@@ -4,8 +4,8 @@
   "description": "Autonomous AI artist creating unique artwork with personality and soul",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#1a1a2e",
-  "theme_color": "#6a4c93",
+  "background_color": "#12100e",
+  "theme_color": "#12100e",
   "orientation": "portrait-primary",
   "categories": ["art", "entertainment", "creativity"],
   "icons": [

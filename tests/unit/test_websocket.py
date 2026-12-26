@@ -1,6 +1,6 @@
 """Tests for WebSocket functionality."""
 
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from fastapi.testclient import TestClient
@@ -173,6 +173,20 @@ class TestWebSocketEndpoint:
         with client.websocket_connect("/ws") as websocket:
             # Connection successful
             assert websocket is not None
+
+    def test_a_flooding_client_gives_its_place_back(self, client):
+        from starlette.websockets import WebSocketDisconnect
+
+        from ai_artist.web.websocket import manager
+
+        before = len(manager.active_connections)
+        with (
+            patch.object(manager, "allow_client_message", return_value=False),
+            pytest.raises(WebSocketDisconnect),
+            client.websocket_connect("/ws") as websocket,
+        ):
+            websocket.receive_json()
+        assert len(manager.active_connections) == before
 
     def test_websocket_receive_ping(self, client):
         """Test receiving ping message."""

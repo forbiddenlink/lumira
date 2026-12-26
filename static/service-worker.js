@@ -4,7 +4,7 @@
  * Provides offline support, caching, and background sync.
  */
 
-const CACHE_VERSION = 'lumira-v1.1.0';
+const CACHE_VERSION = 'lumira-v1.3.0';
 const STATIC_CACHE = `${CACHE_VERSION}-static`;
 const DYNAMIC_CACHE = `${CACHE_VERSION}-dynamic`;
 const IMAGE_CACHE = `${CACHE_VERSION}-images`;
@@ -15,7 +15,10 @@ const STATIC_FILES = [
   '/lumira',
   '/static/icons/icon-192x192.png',
   '/static/icons/icon-512x512.png',
-  '/static/images/logo.png',
+  '/static/images/logo.svg',
+  '/static/fonts/fonts.css',
+  '/static/fonts/figtree-normal-latin.woff2',
+  '/static/fonts/fraunces-normal-latin.woff2',
   '/manifest.json',
   '/offline.html',
 ];
@@ -79,8 +82,14 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Skip chrome-extension and other schemes
-  if (!url.protocol.startsWith('http')) {
+  // Leave other origins and schemes to the browser
+  if (url.origin !== self.location.origin) {
+    return;
+  }
+
+  // Artwork files never change once written - cache first
+  if (/^\/api\/images\/(file|thumb)\/.+\.(png|jpe?g|webp)$/i.test(url.pathname)) {
+    event.respondWith(cacheFirst(request, IMAGE_CACHE));
     return;
   }
 

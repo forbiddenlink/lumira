@@ -49,3 +49,21 @@ _PAID_PROVIDER_KEYS = (
 def _no_real_provider_keys(monkeypatch):
     for name in _PAID_PROVIDER_KEYS:
         monkeypatch.delenv(name, raising=False)
+
+
+@pytest.fixture(autouse=True)
+def _own_exhibition_program(tmp_path, monkeypatch):
+    """Keep tests off the real show in data/exhibitions.json."""
+    from ai_artist.intelligence import exhibitions
+
+    monkeypatch.setattr(
+        exhibitions, "_program", exhibitions.ExhibitionProgram(tmp_path / "shows.json")
+    )
+
+
+@pytest.fixture(autouse=True)
+def _own_knowledge_graph(monkeypatch):
+    """Works indexed by one test must not colour the curator notes of another."""
+    from ai_artist.knowledge import graph_client
+
+    monkeypatch.setattr(graph_client, "_knowledge_graph", None)

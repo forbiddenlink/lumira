@@ -14,6 +14,12 @@ from ..utils.logging import get_logger
 logger = get_logger(__name__)
 
 
+def _first_names(items: list[Any] | None, limit: int = 2) -> list[str]:
+    """The first few different names; the graph may list one several times."""
+    names = [i.get("name") if isinstance(i, dict) else i for i in items or []]
+    return list(dict.fromkeys(str(n) for n in names if n))[:limit]
+
+
 def compose_curator_voice(
     *,
     mood: str | None = None,
@@ -75,16 +81,8 @@ def compose_curator_voice(
                     )
         if mood_l and not parts:
             sug = graph.get_creative_suggestions(mood_l)
-            sug_subjects: list[str] = [
-                str(s.get("name") if isinstance(s, dict) else s)
-                for s in (sug.get("suggested_subjects") or [])[:2]
-                if (s.get("name") if isinstance(s, dict) else s)
-            ]
-            sug_styles: list[str] = [
-                str(s.get("name") if isinstance(s, dict) else s)
-                for s in (sug.get("suggested_styles") or [])[:2]
-                if (s.get("name") if isinstance(s, dict) else s)
-            ]
+            sug_subjects = _first_names(sug.get("suggested_subjects"))
+            sug_styles = _first_names(sug.get("suggested_styles"))
             if sug_subjects or sug_styles:
                 line = f"For {mood_l}, she often returns to"
                 if sug_subjects:
@@ -96,38 +94,6 @@ def compose_curator_voice(
                 parts.append(line + ".")
     except Exception as e:
         logger.debug("curator_voice_knowledge_failed", error=str(e))
-
-    # Active thematic series match
-    try:
-        from ..intelligence.narrative_engine import get_narrative_engine
-        from ..personality.moods import MoodSystem
-
-        narrative = get_narrative_engine(mood_system=MoodSystem())
-        status = narrative.get_series_status()
-        hay = " ".join(
-            filter(
-                None,
-                [
-                    subject_l,
-                    style_l,
-                    prompt_l[:120],
-                    mood_l,
-                ],
-            )
-        ).lower()
-        for series in status.get("active") or []:
-            theme = str(series.get("theme") or "").lower()
-            title = str(series.get("title") or "Untitled")
-            if theme and theme in hay:
-                progress = series.get("progress") or ""
-                parts.append(
-                    f"Continues the arc of «{title}»"
-                    + (f" ({progress})" if progress else "")
-                    + "."
-                )
-                break
-    except Exception as e:
-        logger.debug("curator_voice_series_failed", error=str(e))
 
     # Adaptive taste motif echo
     try:
@@ -158,7 +124,7 @@ def compose_curator_voice(
     # Honest minimal fallback
     if mood_l and style_l:
         return (
-            f"A {mood_l} note in her portfolio — {style_l} holding the thread "
+            f"A {mood_l} note in her portfolio, with {style_l} holding the thread "
             "across the body of work."
         )
     if mood_l:
@@ -168,10 +134,10 @@ def compose_curator_voice(
         )
     if subject_l:
         return (
-            f"She keeps returning to {subject_l} — this piece belongs to that inquiry."
+            f"She keeps returning to {subject_l}. This piece belongs to that inquiry."
         )
     return (
-        "A new mark in the archive — neighbors will emerge as the body of "
+        "A new mark in the archive. Neighbors will emerge as the body of "
         "work thickens."
     )
 

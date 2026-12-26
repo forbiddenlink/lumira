@@ -606,15 +606,11 @@ class TestArtistPresence:
         expect(page.locator(".atelier-about .xp-bar-container")).to_be_visible()
         expect(about).to_have_attribute("open", "")
 
-    def test_series_panel_loads(self, lumira_page: Page):
-        page = lumira_page
-        panel = page.locator("#series-panel")
-        expect(panel).to_be_visible()
-        # Either empty copy or at least one series card once API returns
-        page.wait_for_timeout(800)
-        has_card = page.locator("#series-panel .series-card").count() > 0
-        has_empty = page.locator("#series-panel .series-empty").count() > 0
-        assert has_card or has_empty
+    def test_exhibition_panel_loads(self, lumira_page: Page):
+        text = lumira_page.locator("#show-panel .show-panel-text")
+        expect(text).to_be_visible()
+        # The placeholder goes once the API answers, show or no show.
+        expect(text).not_to_have_text("Looking at the wall…")
 
     def test_dialogue_panel_exists(self, lumira_page: Page):
         page = lumira_page
@@ -826,13 +822,14 @@ class TestStudioAuthUx:
         calls = self._open_locked_studio(page, base_url)
 
         expect(page.locator("#studio-auth-message")).to_have_text(
-            "Sign in or add an API key to generate."
+            "Commissions need the studio key."
         )
+        # A visitor sees her work, not a form that cannot be used.
+        expect(page.locator("#request-create-btn")).to_be_hidden()
         expect(page.locator("#request-create-btn")).to_be_disabled()
-        expect(page.locator("#request-preview-btn")).to_be_disabled()
+        expect(page.locator("#request-prompt")).to_be_hidden()
+        expect(page.locator("#create-btn")).to_be_hidden()
 
-        # Typing must not fire suggest-prompt while locked.
-        page.locator("#request-prompt").fill("a lighthouse at dusk")
         page.wait_for_timeout(1600)
         assert not [c for c in calls if "suggest-prompt" in c]
 

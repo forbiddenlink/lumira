@@ -71,8 +71,8 @@ def build_content_security_policy(nonce: str | None = None) -> str:
     csp_directives = [
         "default-src 'self'",
         script_src,
-        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://fonts.gstatic.com",
-        "font-src 'self' https://fonts.gstatic.com",
+        "style-src 'self' 'unsafe-inline'",
+        "font-src 'self'",
         "img-src 'self' data: blob:",
         "connect-src 'self'",
         "object-src 'none'",

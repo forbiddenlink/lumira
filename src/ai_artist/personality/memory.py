@@ -150,7 +150,7 @@ class ArtistMemory:
     def get_best_works(self, limit: int = 10) -> list[dict]:
         """Get Lumira's highest-scored artwork."""
         sorted_works = sorted(
-            self.memory["paintings"], key=lambda x: x.get("score", 0), reverse=True
+            self.memory["paintings"], key=lambda x: x.get("score") or 0.0, reverse=True
         )
         return sorted_works[:limit]
 

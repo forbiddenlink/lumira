@@ -8,6 +8,8 @@ creative-reasoning engine, kept small and spend-aware (max one retry).
 
 from __future__ import annotations
 
+import re
+from collections import Counter
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -25,6 +27,141 @@ SessionMode = Literal[
 
 KEEP_THRESHOLD = 0.72
 MAX_RETRIES = 1
+# Below this, no drive is loud enough to set the session.
+QUIET_DRIVE = 0.35
+MAX_CONTINUATIONS = 2
+# How much quieter a mode gets for each recent use, newest first.
+_RECENT_MODE_PENALTY = (0.4, 0.3, 0.2, 0.1)
+# Even a deliberate continuation is habit once a subject is this common.
+MAX_SUBJECT_RUN = 3
+SAME_SUBJECT_OVERLAP = 0.5
+
+_MODE_DRIVES: dict[SessionMode, tuple[str, ...]] = {
+    "continuation": ("series_continuation", "thematic_continuation"),
+    "novelty": ("novelty",),
+    "mashup": ("exploration",),
+    "introspective": ("emotional_expression",),
+    "surprise": ("mastery", "recognition"),
+}
+
+# Words that carry grammar or craft, not subject matter.
+_COMMON_WORDS = frozenset(
+    [
+        "a",
+        "an",
+        "and",
+        "are",
+        "as",
+        "at",
+        "be",
+        "been",
+        "but",
+        "by",
+        "for",
+        "from",
+        "has",
+        "have",
+        "her",
+        "his",
+        "if",
+        "in",
+        "into",
+        "is",
+        "it",
+        "its",
+        "like",
+        "more",
+        "most",
+        "no",
+        "not",
+        "of",
+        "off",
+        "on",
+        "one",
+        "only",
+        "or",
+        "out",
+        "over",
+        "own",
+        "she",
+        "so",
+        "some",
+        "than",
+        "that",
+        "the",
+        "their",
+        "them",
+        "then",
+        "there",
+        "they",
+        "this",
+        "through",
+        "to",
+        "too",
+        "two",
+        "under",
+        "up",
+        "very",
+        "was",
+        "were",
+        "what",
+        "when",
+        "where",
+        "which",
+        "while",
+        "who",
+        "will",
+        "with",
+        "within",
+        "without",
+        "against",
+        "across",
+        "along",
+        "around",
+        "behind",
+        "below",
+        "beneath",
+        "beside",
+        "between",
+        "beyond",
+        "each",
+        "every",
+        "just",
+        "still",
+        "toward",
+        "towards",
+        "again",
+        "almost",
+        "another",
+        "both",
+        "half",
+        "single",
+        "thin",
+        "small",
+        "large",
+        "deep",
+        "color",
+        "colour",
+        "light",
+        "shadow",
+        "painting",
+        "paint",
+        "painted",
+        "image",
+        "style",
+        "composition",
+        "scene",
+        "background",
+        "foreground",
+        "texture",
+        "soft",
+        "quiet",
+        "subtle",
+        "medium",
+        "oil",
+        "canvas",
+    ]
+)
 
 # Stacked marketing tokens that make a prompt look like generic "AI slop"
 _SLOP_MARKERS = (
@@ -74,51 +211,48 @@ class StudioVerdict:
         return not self.keep
 
 
-def choose_session_mode(drive_status: dict[str, Any] | None) -> SessionMode:
+def drives_for_mode(mode: SessionMode) -> tuple[str, ...]:
+    """The desire-engine drives that a session in ``mode`` gives voice to."""
+    return _MODE_DRIVES.get(mode, ())
+
+
+def _intensity(payload: Any) -> float:
+    raw = payload.get("intensity") if isinstance(payload, dict) else payload
+    try:
+        return float(raw or 0)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def choose_session_mode(
+    drive_status: dict[str, Any] | None,
+    recent_modes: list[str] | None = None,
+) -> SessionMode:
     """Pick a hypothesis mode from the loudest creative drive.
 
-    Mapping (Botto-style, through Lumira's existing drives):
-    - series / thematic continuation → continuation
-    - novelty → novelty
-    - exploration → mashup
-    - emotional_expression → introspective
-    - otherwise → surprise
+    Mapping (Botto-style, through Lumira's existing drives) is ``_MODE_DRIVES``.
+    ``recent_modes`` is oldest first. A mode she used lately has to be louder to
+    win again, and continuation never runs more than twice in a row, so one
+    loud drive cannot hold the studio.
     """
     drives = drive_status or {}
-    intensities: dict[str, float] = {}
-    for name, payload in drives.items():
-        if isinstance(payload, dict):
-            try:
-                intensities[name] = float(payload.get("intensity") or 0)
-            except (TypeError, ValueError):
-                intensities[name] = 0.0
-        else:
-            try:
-                intensities[name] = float(payload)
-            except (TypeError, ValueError):
-                intensities[name] = 0.0
+    history = list(recent_modes or [])
+    volume: dict[SessionMode, float] = {
+        mode: max(_intensity(drives.get(name)) for name in names)
+        - sum(
+            penalty
+            for past, penalty in zip(
+                reversed(history), _RECENT_MODE_PENALTY, strict=False
+            )
+            if past == mode
+        )
+        for mode, names in _MODE_DRIVES.items()
+    }
+    if history[-MAX_CONTINUATIONS:] == ["continuation"] * MAX_CONTINUATIONS:
+        del volume["continuation"]
 
-    series = max(
-        intensities.get("series_continuation", 0.0),
-        intensities.get("thematic_continuation", 0.0),
-    )
-    if series >= 0.65:
-        return "continuation"
-
-    ranked = sorted(intensities.items(), key=lambda item: item[1], reverse=True)
-    if not ranked or ranked[0][1] < 0.35:
-        return "surprise"
-
-    top = ranked[0][0]
-    if top in {"series_continuation", "thematic_continuation"}:
-        return "continuation"
-    if top == "novelty":
-        return "novelty"
-    if top == "exploration":
-        return "mashup"
-    if top == "emotional_expression":
-        return "introspective"
-    return "surprise"
+    loudest = max(volume, key=lambda mode: volume[mode])
+    return loudest if volume[loudest] >= QUIET_DRIVE else "surprise"
 
 
 def hypothesis_seed(
@@ -161,19 +295,29 @@ def pick_archive_seed(
     """Pick a recent work to continue — prompt-level remix, not img2img.
 
     Spiral's generate path cannot take a reference image, so continuation is
-    honest at the prompt: same subject family, a new sentence. Returns None
-    unless the session is continuation and something paintable exists.
+    honest at the prompt: same subject family, a new sentence. ``recent`` is
+    oldest first; ties go to the newest. A work that was already continued is
+    skipped, so a thread moves forward. Returns None unless the session is
+    continuation and something paintable is left.
     """
     if mode != "continuation" or not recent:
         return None
-    ranked: list[tuple[float, dict[str, str]]] = []
+    entries: list[tuple[dict[str, Any], dict[str, Any]]] = []
     for item in recent:
         raw_details = item.get("details")
-        details: dict[str, Any] = raw_details if isinstance(raw_details, dict) else {}
+        entries.append((item, raw_details if isinstance(raw_details, dict) else {}))
+    continued = {
+        str(details["evolved_from"])
+        for _, details in entries
+        if details.get("evolved_from")
+    }
+    ranked: list[tuple[float, dict[str, str]]] = []
+    for item, details in reversed(entries):
         subject = str(details.get("subject") or item.get("subject") or "").strip()
         prompt = str(details.get("prompt") or item.get("prompt") or "").strip()
         style = str(details.get("style") or item.get("style") or "").strip()
-        if not subject and not prompt:
+        source_id = str(item.get("id") or details.get("id") or "")
+        if (not subject and not prompt) or source_id in continued:
             continue
         raw_score = details.get("score", item.get("score", item.get("final_score", 0)))
         try:
@@ -187,7 +331,7 @@ def pick_archive_seed(
                     "subject": subject or prompt.split(",")[0][:80],
                     "style": style,
                     "prompt": prompt or subject,
-                    "source_id": str(item.get("id") or details.get("id") or ""),
+                    "source_id": source_id,
                 },
             )
         )
@@ -195,6 +339,45 @@ def pick_archive_seed(
         return None
     ranked.sort(key=lambda row: row[0], reverse=True)
     return ranked[0][1]
+
+
+def _content_words(text: str | None) -> set[str]:
+    """Subject-bearing words, lowercased, with plain plurals folded."""
+    words = set()
+    for word in re.findall(r"[^\W\d_]{3,}", (text or "").lower()):
+        if word in _COMMON_WORDS:
+            continue
+        if word.endswith("s") and not word.endswith("ss") and len(word) > 4:
+            word = word[:-1]
+        words.add(word)
+    return words
+
+
+def same_subject(first: str | None, second: str | None) -> bool:
+    """True when two subjects share at least half of their content words."""
+    a, b = _content_words(first), _content_words(second)
+    if not a or not b:
+        plain = (first or "").strip().lower()
+        return bool(plain) and plain == (second or "").strip().lower()
+    return len(a & b) / len(a | b) >= SAME_SUBJECT_OVERLAP
+
+
+def overused_motifs(
+    prompts: list[str], *, share: float = 0.5, limit: int = 8
+) -> list[str]:
+    """Motifs in at least ``share`` of recent prompts, most common first.
+
+    These are the images she reaches for by habit. Fewer than four prompts is
+    too little history to call anything a habit.
+    """
+    if len(prompts) < 4:
+        return []
+    counts: Counter[str] = Counter()
+    for prompt in prompts:
+        counts.update(_content_words(prompt))
+    bar = len(prompts) * share
+    ranked = sorted(counts.items(), key=lambda item: (-item[1], item[0]))
+    return [word for word, count in ranked if count >= bar][:limit]
 
 
 def looks_like_slop(prompt: str | None) -> bool:
@@ -223,13 +406,12 @@ def judge_finished_work(
     1. Already retried once — keep whatever we have (spend cap).
     2. Real CLIP/aesthetic score below threshold — retry.
     3. Prompt is slop — retry.
-    4. Subject repeats the last few works — retry (unless ``allow_repeat``,
-       used when continuation is deliberately remixing a recent piece).
+    4. Subject repeats recent works, even reworded — retry. ``allow_repeat``
+       (deliberate continuation) tolerates it until the run gets too long.
     Otherwise keep.
     """
     compared = tuple(t for t in (similar_titles or []) if t)[:3]
-    subject_l = (subject or "").strip().lower()
-    recent = {(s or "").strip().lower() for s in (recent_subjects or []) if s}
+    repeats = sum(same_subject(subject, past) for past in recent_subjects or [])
 
     if already_retried:
         return StudioVerdict(
@@ -267,7 +449,7 @@ def judge_finished_work(
             compared_to=compared,
         )
 
-    if subject_l and subject_l in recent and not allow_repeat:
+    if repeats >= (MAX_SUBJECT_RUN if allow_repeat else 1):
         return StudioVerdict(
             keep=False,
             score=score,

@@ -4,12 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>{{ title }}</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=Figtree:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,560;0,9..144,700;1,9..144,400&display=swap"
-      rel="stylesheet"
-    />
+    <link rel="stylesheet" href="/static/fonts/fonts.css" />
     <style>
       :root {
         color-scheme: dark;
@@ -178,6 +173,11 @@
         border-top: 1px solid var(--border);
       }
 
+      main a {
+        display: inline-block;
+        min-height: 24px;
+      }
+
       footer a {
         display: inline-flex;
         align-items: center;
@@ -212,21 +212,21 @@
       <h2>What we collect</h2>
       <ul>
         <li>
-          <strong>Gallery interactions</strong> — likes, comments, and shares
+          <strong>Gallery interactions</strong>: likes, comments, and shares
           you submit are stored locally in the site database to power gallery
           features.
         </li>
         <li>
-          <strong>Creation requests</strong> — prompts and style preferences you
+          <strong>Creation requests</strong>: prompts and style preferences you
           submit in the studio are processed to generate artwork and may be
           logged for debugging and quality improvement.
         </li>
         <li>
-          <strong>Technical logs</strong> — standard server logs (IP address,
+          <strong>Technical logs</strong>: standard server logs (IP address,
           browser type, request paths) for security and reliability.
         </li>
         <li>
-          <strong>Local storage</strong> — theme, sort, and UI preferences may
+          <strong>Local storage</strong>: theme, sort, and UI preferences may
           be saved in your browser via <code>localStorage</code>.
         </li>
       </ul>

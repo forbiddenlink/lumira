@@ -5,6 +5,7 @@ import json
 import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
+from pydantic import SecretStr
 
 from ai_artist.db.models import Base, GeneratedImage
 from ai_artist.db.session import (
@@ -14,8 +15,9 @@ from ai_artist.db.session import (
     set_session_factory,
 )
 from ai_artist.gallery.manager import GalleryManager
+from ai_artist.utils.config import WebConfig
 from ai_artist.web.app import app
-from ai_artist.web.dependencies import set_gallery_manager
+from ai_artist.web.dependencies import set_gallery_manager, set_web_config
 
 
 @pytest.fixture
@@ -48,6 +50,23 @@ def publish_client(tmp_path):
 
 class TestGalleryPublishAPI:
     """Tests for POST /api/gallery/publish."""
+
+    def test_publishing_needs_the_studio_key(self, publish_client):
+        client, _gallery_path, rel_path = publish_client
+        set_web_config(WebConfig(api_keys=[SecretStr("studio-key")]))
+        body = {"path": str(rel_path)}
+
+        assert client.post("/api/gallery/publish", json=body).status_code == 401
+        db = next(get_db())
+        try:
+            assert db.query(GeneratedImage).filter_by(is_public=True).count() == 0
+        finally:
+            db.close()
+
+        with_key = client.post(
+            "/api/gallery/publish", json=body, headers={"X-API-Key": "studio-key"}
+        )
+        assert with_key.status_code == 200
 
     def test_publish_by_path_creates_db_row_and_share_url(self, publish_client):
         client, _gallery_path, rel_path = publish_client

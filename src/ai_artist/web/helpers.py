@@ -12,15 +12,21 @@ import numpy as np
 from PIL import Image
 
 from ..gallery.manager import GalleryManager
+from ..gallery.thumbnails import thumb_url
 from ..utils.logging import get_logger
 
 logger = get_logger(__name__)
 
 
+# Pictures she turned down. They hang on the refused wall and nowhere else.
+REFUSED_PREFIX = "refused_"
+
+
 def resolve_within(base: str | Path, user_path: str | Path) -> Path:
     """Resolve ``user_path`` against ``base`` and refuse anything outside it.
 
-    Symlinks and ``..`` are resolved before the check. An absolute
+    Hidden files and folders are refused too: the gallery keeps its thumbnail
+    cache in one. Symlinks and ``..`` are resolved before the check. An absolute
     ``user_path`` is taken as-is, so it passes only if it already lies under
     ``base``. The realpath + startswith form is the containment check CodeQL's
     py/path-injection query recognises, which ``Path.relative_to`` is not.
@@ -44,6 +50,8 @@ def resolve_within(base: str | Path, user_path: str | Path) -> Path:
     # would be an unguarded path. No caller wants the bare directory.
     if not candidate.startswith(base_real + os.sep):
         raise ValueError("path escapes base directory")
+    if os.sep + "." in candidate[len(base_real) :]:
+        raise ValueError("hidden path rejected")
     return Path(candidate)
 
 
@@ -164,7 +172,7 @@ def load_image_metadata(
             "created_at": metadata.get("created_at", ""),
             "featured": metadata.get("featured", False),
             "metadata": enrich_sidecar_metadata(metadata),
-            "thumbnail_url": f"/api/images/file/{relative_path}",
+            "thumbnail_url": thumb_url(relative_path),
             "full_url": f"/api/images/file/{relative_path}",
         }
     except Exception as e:

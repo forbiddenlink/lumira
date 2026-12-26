@@ -346,3 +346,24 @@ async def test_refusal_falls_back_to_mood_selection():
     assert isinstance(intent, CreativeIntent)
     assert intent.prompt
     assert intent.subject != _LLM_FIELDS["subject"]
+
+
+def _mind_with_history(prompts: list[str]) -> CreativeMind:
+    memory = MagicMock()
+    memory.get_recent_episodes.return_value = [
+        {"details": {"prompt": prompt}} for prompt in prompts
+    ]
+    return CreativeMind(mood_system=create_mock_mood_system(), memory_system=memory)
+
+
+def test_a_motif_she_leans_on_is_named_as_resting():
+    mind = _mind_with_history(["an amber lantern in fog"] * 6)
+    prompt = mind._build_context_prompt({})
+    assert "RESTING MOTIFS" in prompt
+    assert "lantern" in prompt.split("RESTING MOTIFS")[1]
+
+
+def test_a_visitor_may_still_ask_for_a_resting_motif():
+    mind = _mind_with_history(["an amber lantern in fog"] * 6)
+    prompt = mind._build_context_prompt({"user_request": "a lantern"})
+    assert "RESTING MOTIFS" not in prompt

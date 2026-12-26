@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 import pytest
 
@@ -169,6 +170,23 @@ class TestHierarchicalReflection:
 
         assert statement is not None
         assert statement.version == 1
+
+    def test_a_half_written_statement_is_completed_and_kept(self, reflection_system):
+        """A reply missing a part must not be asked for again on every visit."""
+        reflection_system.reflections["weekly"].append({"dominant_styles": []})
+        reflection_system._client = object()
+        with (
+            patch.object(type(reflection_system), "has_llm", True),
+            patch.object(
+                reflection_system,
+                "_llm_artist_statement",
+                return_value={"identity": "I am Lumira."},
+            ),
+        ):
+            statement = reflection_system.generate_artist_statement()
+        assert statement.identity == "I am Lumira."
+        assert statement.full_statement
+        assert reflection_system.get_latest_artist_statement() is statement
 
     def test_persistence(self, reflection_system):
         """Reflections persist across system instances."""

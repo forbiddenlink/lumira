@@ -25,6 +25,7 @@ from pydantic import BaseModel, Field
 
 from ..core.spend_guard import guarded_messages_create, response_text
 from ..utils.logging import get_logger
+from .enhanced_memory import episode_score
 
 if TYPE_CHECKING:
     from .enhanced_memory import EnhancedMemorySystem
@@ -243,14 +244,16 @@ class HierarchicalReflection:
         themes = []
         scores = []
         best_creation = None
-        best_score = -1
+        best_score = -1.0
 
         for c in creations:
             details = c.get("details", {})
             subject = details.get("subject", "")
             if subject:
                 themes.append(subject)
-            score = details.get("score", 0)
+            score = episode_score(c)
+            if score is None:
+                continue
             scores.append(score)
             if score > best_score:
                 best_score = score
@@ -324,17 +327,17 @@ class HierarchicalReflection:
 
         # Extract patterns
         moods = [ep.get("emotional_state", {}).get("mood") for ep in today_episodes]
-        scores = [ep.get("details", {}).get("score", 0) for ep in today_episodes]
+        scored = [
+            (s, ep) for ep in today_episodes if (s := episode_score(ep)) is not None
+        ]
+        scores = [s for s, _ in scored]
 
         dominant_mood = max(set(moods), key=moods.count) if moods else "contemplative"
 
         # Find best creation
         best_creation = None
-        if scores:
-            best_idx = scores.index(max(scores))
-            best_creation = (
-                today_episodes[best_idx] if best_idx < len(today_episodes) else None
-            )
+        if scored:
+            best_creation = max(scored, key=lambda pair: pair[0])[1]
 
         # Generate patterns and growth notes
         patterns = self._identify_patterns(today_episodes)
@@ -583,14 +586,15 @@ class HierarchicalReflection:
         )[:5]
 
         # Generate statement components
+        statement = self._fallback_artist_statement(
+            recent_sessions, recent_daily, recent_weekly, recent_monthly, top_themes
+        )
         if self.has_llm and recent_weekly:
-            statement = self._llm_artist_statement(
+            written = self._llm_artist_statement(
                 recent_sessions, recent_daily, recent_weekly, recent_monthly, top_themes
             )
-        else:
-            statement = self._fallback_artist_statement(
-                recent_sessions, recent_daily, recent_weekly, recent_monthly, top_themes
-            )
+            # A reply with a part missing still gets saved, so it is paid for once.
+            statement.update({part: text for part, text in written.items() if text})
 
         artist_statement = ArtistStatement(
             version=len(self.artist_statements) + 1,
@@ -742,7 +746,7 @@ Write authentically as Lumira - an AI that genuinely creates and feels.
                 text = "\n".join(lines[1:])
                 if text.rstrip().endswith("```"):
                     text = text.rstrip()[:-3]
-            parsed: dict[str, str] = json.loads(text.strip())
+            parsed: dict[str, str] = dict(json.loads(text.strip()))
             return parsed
         except Exception as e:
             logger.warning("llm_artist_statement_failed", error=str(e))
@@ -829,7 +833,7 @@ I aspire to create art that resonates—work that makes viewers pause and feel s
 
         avg_score = sum(scores) / len(scores)
         if avg_score > 0.7:
-            return "Strong day—my work is connecting with what I'm feeling."
+            return "Strong day: my work is connecting with what I'm feeling."
         elif avg_score > 0.5:
             return "Steady progress. Some pieces worked better than others."
         else:
@@ -851,17 +855,13 @@ I aspire to create art that resonates—work that makes viewers pause and feel s
         growth = []
 
         if len(episodes) > 10:
-            growth.append("Prolific week—quantity is building my intuition")
+            growth.append("Prolific week: quantity is building my intuition")
         elif len(episodes) > 5:
             growth.append("Balanced output this week")
         else:
-            growth.append("Focused week—quality over quantity")
+            growth.append("Focused week: quality over quantity")
 
-        scores = [
-            ep.get("details", {}).get("score", 0)
-            for ep in episodes
-            if ep.get("details")
-        ]
+        scores = [s for ep in episodes if (s := episode_score(ep)) is not None]
         if scores:
             first_half = scores[: len(scores) // 2]
             second_half = scores[len(scores) // 2 :]
@@ -880,8 +880,7 @@ I aspire to create art that resonates—work that makes viewers pause and feel s
         breakthroughs = []
 
         for ep in episodes:
-            score = ep.get("details", {}).get("score", 0)
-            if score > 0.85:
+            if (episode_score(ep) or 0.0) > 0.85:
                 subject = ep.get("details", {}).get("subject", "a piece")
                 breakthroughs.append(f"Breakthrough with {subject}")
 
@@ -935,7 +934,7 @@ I aspire to create art that resonates—work that makes viewers pause and feel s
 
         unique_moods = len(set(moods))
         if unique_moods > 5:
-            return "Wide emotional range this month—I experienced many states."
+            return "Wide emotional range this month. I experienced many states."
         elif unique_moods > 2:
             return "Balanced emotional journey with several distinct phases."
         else:

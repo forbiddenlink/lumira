@@ -21,6 +21,19 @@ from ..utils.logging import get_logger
 logger = get_logger(__name__)
 
 
+def episode_score(episode: dict[str, Any]) -> float | None:
+    """The score a piece was given, or None when nothing scored it.
+
+    An unscored piece is unknown, not bad: counting it as 0 drags averages
+    down and invents a dip in quality.
+    """
+    for part in ("details", "outcome"):
+        score = (episode.get(part) or {}).get("score")
+        if score:
+            return float(score)
+    return None
+
+
 # ============================================================================
 # EXPERIENCE / LEVELING SYSTEM
 # ============================================================================
@@ -94,12 +107,15 @@ class ExperienceSystem:
 
     def add_creation(
         self,
-        score: float,
+        score: float | None,
         style: str,
         mood: str,
         is_featured: bool = False,
     ) -> dict[str, Any]:
-        """Record a creation and calculate XP earned."""
+        """Record a creation and calculate XP earned.
+
+        An unscored piece (``None``) earns the base XP and leaves her averages alone.
+        """
         milestones_unlocked: list[dict[str, Any]] = []
         result: dict[str, Any] = {
             "xp_earned": 0,
@@ -112,25 +128,26 @@ class ExperienceSystem:
         }
 
         # Calculate base XP
-        xp_earned = self.calculate_creation_xp(score, is_featured)
+        xp_earned = self.calculate_creation_xp(score or 0.0, is_featured)
         result["xp_earned"] = xp_earned
 
         # Update stats (increment creation count first for first_creation milestone)
         self.creation_count += 1
         self.styles_used.add(style)
         self.moods_experienced.add(mood)
-        self.recent_scores.append(score)
+        if score is not None:
+            self.recent_scores.append(score)
         if len(self.recent_scores) > 10:
             self.recent_scores.pop(0)
 
         # Check for milestones BEFORE updating quality counts
         # so first_high_quality and first_masterpiece work correctly
-        milestones = self._check_milestones(score)
+        milestones = self._check_milestones(score or 0.0)
 
         # Now update quality counts
-        if score > 0.7:
+        if score is not None and score > 0.7:
             self.high_quality_count += 1
-        if score > 0.85:
+        if score is not None and score > 0.85:
             self.masterpiece_count += 1
 
         # Process milestones
@@ -329,7 +346,7 @@ class ReflectionSystem:
         # Extract patterns
         moods = [ep.get("emotional_state", {}).get("mood") for ep in recent]
         styles = [ep.get("details", {}).get("style") for ep in recent]
-        scores = [ep.get("details", {}).get("score", 0) for ep in recent]
+        scores = [s for ep in recent if (s := episode_score(ep)) is not None]
 
         # Most common mood
         if moods:
@@ -714,12 +731,12 @@ class EnhancedMemorySystem:
 
         # Semantic: Learn from it
         style = artwork_details.get("style", "unknown")
-        score = outcome.get("score", 0.0)
+        score = outcome.get("score")
         mood = emotional_state.get("mood", "unknown")
         is_featured = outcome.get("featured", False)
 
         # Update style effectiveness
-        if style != "unknown":
+        if style != "unknown" and score is not None:
             current = self.semantic.knowledge["style_effectiveness"].get(
                 style,
                 {
@@ -817,7 +834,9 @@ class EnhancedMemorySystem:
         for episode in self.episodic.episodes:
             if episode["event_type"] == "creation":
                 mood = episode["emotional_state"].get("mood", "unknown")
-                score = episode["details"].get("score", 0)
+                score = episode_score(episode)
+                if score is None:
+                    continue
                 if mood not in mood_scores:
                     mood_scores[mood] = []
                 mood_scores[mood].append(score)
@@ -903,11 +922,9 @@ class EnhancedMemorySystem:
 
             for creation in day_creations:
                 # Extract score
-                score = creation.get("details", {}).get("score", 0)
-                if score == 0:
-                    # Try alternate location
-                    score = creation.get("outcome", {}).get("score", 0)
-                day_scores.append(score)
+                score = episode_score(creation)
+                if score is not None:
+                    day_scores.append(score)
 
                 # Extract mood
                 mood = creation.get("emotional_state", {}).get("mood", "unknown")
@@ -919,11 +936,11 @@ class EnhancedMemorySystem:
                 running_styles[style] += 1
 
             # Add to timeline
-            avg_score = sum(day_scores) / len(day_scores) if day_scores else 0
+            avg_score = sum(day_scores) / len(day_scores) if day_scores else None
             timeline["score_trend"].append(
                 {
                     "date": date,
-                    "avg_score": round(avg_score, 3),
+                    "avg_score": None if avg_score is None else round(avg_score, 3),
                     "count": len(day_creations),
                 }
             )
@@ -953,9 +970,9 @@ class EnhancedMemorySystem:
             # Best creation
             best = max(
                 all_creations,
-                key=lambda x: x.get("details", {}).get("score", 0),
+                key=lambda x: episode_score(x) or 0.0,
             )
-            best_score = best.get("details", {}).get("score", 0)
+            best_score = episode_score(best) or 0.0
             if best_score > 0:
                 timeline["milestones"].append(
                     {
@@ -1054,7 +1071,7 @@ class EnhancedMemorySystem:
                 ts = ep.get("timestamp", "")
                 month = ts[:7] if len(ts) >= 7 else "unknown"  # YYYY-MM
                 style = ep.get("details", {}).get("style", "unknown")
-                score = ep.get("details", {}).get("score", 0.5)
+                score = episode_score(ep) or 0.5
 
                 # Weight by score - better creations influence preferences more
                 style_by_month[month][style] += score
