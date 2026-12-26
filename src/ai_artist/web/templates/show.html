@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>{{ show.title }} | Lumira</title>
+    <meta name="description" content="{{ show.premise or show.wall_text }}" />
+    <link rel="canonical" href="{{ page_url }}" />
+
+    <meta property="og:type" content="article" />
+    <meta property="og:title" content="{{ show.title }}" />
+    <meta property="og:description" content="{{ show.premise or show.wall_text }}" />
+    <meta property="og:url" content="{{ page_url }}" />
+    <meta property="og:site_name" content="Lumira, AI artist" />
+    {% if cover_url %}
+    <meta property="og:image" content="{{ cover_url }}" />
+    <meta name="twitter:card" content="summary_large_image" />
+    {% endif %}
+
+    <link rel="alternate" type="application/atom+xml" title="Lumira" href="/feed.xml" />
+    <link rel="icon" type="image/png" sizes="512x512" href="/static/icons/icon-512x512.png" />
+    <link rel="stylesheet" href="/static/fonts/fonts.css" />
+    <style>
+      :root {
+        color-scheme: dark;
+        --bg: #12100e;
+        --panel: #1a1714;
+        --text: #ebe4d8;
+        --muted: #9a9084;
+        --accent: #c4a574;
+        --border: color-mix(in oklab, #ebe4d8 10%, transparent);
+        --font-display: "Fraunces", Georgia, serif;
+        --font-ui: "Figtree", system-ui, sans-serif;
+      }
+      * { margin: 0; box-sizing: border-box; }
+      body {
+        background: var(--bg);
+        color: var(--text);
+        font-family: var(--font-ui);
+        font-size: 1.0625rem;
+        line-height: 1.6;
+      }
+      a { color: inherit; text-underline-offset: 4px; }
+      :focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+      .skip-link {
+        position: absolute;
+        top: -100%;
+        left: 0;
+        padding: 0.5rem 1rem;
+        background: var(--accent);
+        color: var(--bg);
+      }
+      .skip-link:focus { top: 0; }
+      .page { max-width: 1240px; margin: 0 auto; padding: 1.5rem 1.25rem 5rem; }
+      .page > header a, .rooms a { display: inline-flex; align-items: center; min-height: 44px; }
+      .page > header a { font-family: var(--font-display); font-size: 1.25rem; text-decoration: none; }
+      .entrance { padding: clamp(3rem, 9vw, 7rem) 0 clamp(3rem, 7vw, 5rem); }
+      .dates { color: var(--muted); font-size: 0.9375rem; }
+      h1 {
+        margin: 0.5rem 0 1.5rem;
+        max-width: 16ch;
+        font-family: var(--font-display);
+        font-weight: 500;
+        font-size: clamp(2.5rem, 8vw, 5.5rem);
+        line-height: 1.02;
+        letter-spacing: -0.03em;
+        text-wrap: balance;
+      }
+      .premise { font-family: var(--font-display); font-size: clamp(1.25rem, 2.4vw, 1.6rem); line-height: 1.35; max-width: 34ch; }
+      .words { max-width: 62ch; margin-top: 1.25rem; white-space: pre-line; }
+      .answer { max-width: 62ch; margin-top: 2rem; color: var(--muted); }
+      .wall { list-style: none; padding: 0; display: grid; gap: clamp(4rem, 10vw, 8rem); }
+      .wall li { display: grid; grid-template-columns: minmax(0, 1.9fr) minmax(0, 1fr); gap: 1.25rem 2.5rem; align-items: end; }
+      .wall li:nth-child(even) { grid-template-columns: minmax(0, 1fr) minmax(0, 1.9fr); }
+      .wall li:nth-child(even) img { order: 2; }
+      .wall img { width: 100%; max-height: 86vh; object-fit: contain; object-position: left bottom; }
+      .wall li:nth-child(even) img { object-position: right bottom; }
+      .wall h2, .refused h3, .closing h2 { font-family: var(--font-display); font-weight: 500; line-height: 1.25; }
+      .wall h2 { font-size: 1.5rem; }
+      .wall p, .refused p { margin-top: 0.4rem; color: var(--muted); }
+      .bare { color: var(--muted); }
+      .closing { margin-top: clamp(4rem, 9vw, 7rem); }
+      .closing h2 { font-size: 1.75rem; }
+      .refused { margin-top: 3.5rem; }
+      .refused summary { min-height: 44px; display: inline-flex; align-items: center; cursor: pointer; font-family: var(--font-display); font-size: 1.25rem; }
+      .refused summary::after { content: "+"; margin-left: 0.6rem; color: var(--muted); }
+      .refused[open] summary::after { content: "\2212"; }
+      .refused ul { list-style: none; padding: 0; margin-top: 1rem; display: grid; gap: 1.75rem; grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr)); }
+      .refused li { display: grid; grid-template-columns: 6.5rem 1fr; gap: 1rem; }
+      .refused img { width: 100%; aspect-ratio: 1; object-fit: cover; filter: grayscale(1) brightness(0.8); }
+      .refused h3 { font-size: 1.125rem; }
+      .rooms { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.5rem 2rem; margin-top: 5rem; padding-top: 1.5rem; border-top: 1px solid var(--border); }
+      @media (max-width: 720px) {
+        .wall li, .wall li:nth-child(even) { grid-template-columns: 1fr; }
+        .wall li:nth-child(even) img { order: 0; }
+      }
+      @media (prefers-contrast: more) {
+        :root { --bg: #000; --text: #fff; --muted: #ccc; }
+      }
+    </style>
+  </head>
+  <body>
+    <a class="skip-link" href="#main">Skip to the show</a>
+    <div class="page">
+      <header><a href="/">Lumira</a></header>
+      <main id="main">
+        <div class="entrance">
+          <p class="dates">
+            Exhibition {{ show.number }},
+            {% if show.closed_at %}{{ show.opened_at.strftime("%B %-d, %Y") }} to {{ show.closed_at.strftime("%B %-d, %Y") }}{% else %}open since {{ show.opened_at.strftime("%B %-d, %Y") }}{% endif %}
+          </p>
+          <h1>{{ show.title }}</h1>
+          {% if show.premise %}<p class="premise">{{ show.premise }}</p>{% endif %}
+          {% if show.wall_text %}<p class="words">{{ show.wall_text }}</p>{% endif %}
+          {% if show.visitors_line %}<p class="answer">{{ show.visitors_line }} {{ show.reply }}</p>{% endif %}
+        </div>
+        {% if show.works %}
+        <ol class="wall">
+          {% for work in show.works %}
+          <li>
+            <img src="{{ work.image_url }}" alt="{{ work.title or 'Untitled' }}"{% if not loop.first %} loading="lazy"{% endif %} />
+            <div>
+              <h2>{{ work.title or "Untitled" }}</h2>
+              {% if work.note %}<p>{{ work.note }}</p>{% endif %}
+            </div>
+          </li>
+          {% endfor %}
+        </ol>
+        {% elif not show.closed_at %}
+        <p class="bare">Nothing is on the wall yet. She is painting the first one.</p>
+        {% endif %}
+        {% if show.closing_note %}
+        <section class="closing">
+          <h2>What she took down with it</h2>
+          <p class="words">{{ show.closing_note }}</p>
+        </section>
+        {% endif %}
+        {% if show.refused %}
+        <details class="refused">
+          <summary>Refused by Lumira ({{ show.refused | length }})</summary>
+          <ul>
+            {% for work in show.refused %}
+            <li>
+              <img src="{{ work.image_url }}" alt="{{ work.title or 'Untitled' }}" loading="lazy" />
+              <div>
+                <h3>{{ work.title or "Untitled" }}</h3>
+                <p>{{ work.reason }}</p>
+              </div>
+            </li>
+            {% endfor %}
+          </ul>
+        </details>
+        {% endif %}
+      </main>
+      <nav class="rooms" aria-label="Other shows">
+        {% if earlier %}<a href="/shows/{{ earlier.number }}" rel="prev">Before this: {{ earlier.title }}</a>{% endif %}
+        {% if later %}<a href="/shows/{{ later.number }}" rel="next">After this: {{ later.title }}</a>{% endif %}
+        <a href="/">The gallery</a>
+      </nav>
+    </div>
+  </body>
+</html>

@@ -8,9 +8,12 @@ stops her from painting the same room for months.
 
 from __future__ import annotations
 
+import hashlib
 import os
+import secrets
 import threading
 import uuid
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -23,6 +26,8 @@ logger = get_logger(__name__)
 PROGRAM_PATH = Path("data/exhibitions.json")
 MIN_ANGLES = 3
 MAX_ANGLES = 5
+BALLOT_SIZE = 3
+MAX_VOTERS = 5000
 
 
 class ShowProposal(BaseModel):
@@ -58,6 +63,38 @@ class RefusedWork(BaseModel):
     refused_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
 
+class BallotLine(BaseModel):
+    """How one idea did with visitors."""
+
+    title: str
+    votes: int
+
+
+class Ballot(BaseModel):
+    """Ideas for the next show, and which one each visitor wants.
+
+    Voters are kept as salted hashes, and only until the next show opens.
+    """
+
+    ballot_id: str = Field(default_factory=lambda: uuid.uuid4().hex[:8])
+    salt: str = Field(default_factory=lambda: secrets.token_hex(16))
+    options: list[ShowProposal]
+    votes: dict[str, int] = Field(default_factory=dict)
+
+    def voter_key(self, voter: str) -> str:
+        return hashlib.sha256(f"{self.salt}:{voter}".encode()).hexdigest()
+
+    def choice_of(self, voter: str) -> int | None:
+        return self.votes.get(self.voter_key(voter))
+
+    def tally(self) -> list[BallotLine]:
+        picks = list(self.votes.values())
+        return [
+            BallotLine(title=option.title, votes=picks.count(index))
+            for index, option in enumerate(self.options)
+        ]
+
+
 class Exhibition(BaseModel):
     """One show, open or closed."""
 
@@ -72,6 +109,8 @@ class Exhibition(BaseModel):
     opened_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
     closed_at: datetime | None = None
     closing_note: str = ""
+    ballot_result: list[BallotLine] = Field(default_factory=list)
+    reply: str = ""
 
     @property
     def next_angle(self) -> str | None:
@@ -83,9 +122,23 @@ class Exhibition(BaseModel):
     def is_full(self) -> bool:
         return self.next_angle is None
 
+    @property
+    def visitors_line(self) -> str:
+        """What visitors asked for before this show opened. Empty with no votes."""
+        total = sum(line.votes for line in self.ballot_result)
+        if not total:
+            return ""
+        most = max(line.votes for line in self.ballot_result)
+        favourites = [x.title for x in self.ballot_result if x.votes == most]
+        count = f"{most} of {total} vote{'' if total == 1 else 's'}"
+        if self.title in favourites:
+            return f"Visitors chose this show, with {count}."
+        return f"Visitors wanted \u201c{favourites[0]}\u201d, with {count}."
+
 
 class _ProgramFile(BaseModel):
     shows: list[Exhibition] = Field(default_factory=list)
+    ballot: Ballot | None = None
 
 
 FALLBACK_SHOWS: tuple[ShowProposal, ...] = (
@@ -178,14 +231,14 @@ FALLBACK_SHOWS: tuple[ShowProposal, ...] = (
 )
 
 
-def fallback_proposal(used_titles: list[str]) -> ShowProposal:
-    """The next written-by-hand show, for when she has no model to think with.
+def fallback_proposals(used_titles: list[str]) -> list[ShowProposal]:
+    """The written-by-hand shows, for when she has no model to think with.
 
-    ``used_titles`` is oldest first. Once every idea has been shown, the one
-    shown longest ago comes round again.
+    ``used_titles`` is oldest first. Unused ideas lead, then the ones shown
+    longest ago.
     """
     last_shown = {title: index for index, title in enumerate(used_titles)}
-    return min(FALLBACK_SHOWS, key=lambda show: last_shown.get(show.title, -1))
+    return sorted(FALLBACK_SHOWS, key=lambda show: last_shown.get(show.title, -1))
 
 
 class ExhibitionProgram:
@@ -198,7 +251,9 @@ class ExhibitionProgram:
     def __init__(self, path: Path = PROGRAM_PATH) -> None:
         self._path = path
         self._lock = threading.RLock()
-        self._shows = self._load()
+        stored = self._load()
+        self._shows = stored.shows
+        self._ballot = stored.ballot
 
     def current(self) -> Exhibition | None:
         """The open show, if there is one."""
@@ -217,12 +272,64 @@ class ExhibitionProgram:
         with self._lock:
             return [show.title for show in self._shows]
 
-    def open(self, proposal: ShowProposal) -> Exhibition:
+    def show(self, number: int) -> Exhibition | None:
+        """A show by its number, open or closed."""
+        with self._lock:
+            return next((s for s in self._shows if s.number == number), None)
+
+    def number_of(self, title: str | None) -> int | None:
+        """The number of the newest show with this title."""
+        with self._lock:
+            return next(
+                (s.number for s in reversed(self._shows) if s.title == title), None
+            )
+
+    def ballot(self) -> Ballot | None:
+        """A copy of what visitors are choosing between for the next show."""
+        with self._lock:
+            return self._ballot.model_copy(deep=True) if self._ballot else None
+
+    def offer(self, options: Sequence[ShowProposal]) -> None:
+        """Put ideas for the next show to visitors. The old votes are forgotten."""
+        with self._lock:
+            self._ballot = Ballot(options=list(options))
+            self._save()
+
+    def vote(self, *, ballot_id: str, option: int, voter: str) -> Ballot | None:
+        """Record or change one visitor's pick. None when that ballot is over."""
+        with self._lock:
+            ballot = self._ballot
+            if ballot is None or ballot.ballot_id != ballot_id:
+                return None
+            if not 0 <= option < len(ballot.options):
+                raise ValueError("No such idea on this ballot")
+            key = ballot.voter_key(voter)
+            full = key not in ballot.votes and len(ballot.votes) >= MAX_VOTERS
+            if not full and ballot.votes.get(key) != option:
+                ballot.votes[key] = option
+                self._save()
+            return ballot.model_copy(deep=True)
+
+    def open(
+        self,
+        proposal: ShowProposal,
+        *,
+        ballot_result: Sequence[BallotLine] = (),
+        reply: str = "",
+        next_ideas: Sequence[ShowProposal] = (),
+    ) -> Exhibition:
+        """Open a show and, in the same write, start the vote on the one after."""
         with self._lock:
             if self.current() is not None:
                 raise ValueError("A show is already open")
-            show = Exhibition(number=len(self._shows) + 1, **proposal.model_dump())
+            show = Exhibition(
+                number=len(self._shows) + 1,
+                ballot_result=list(ballot_result),
+                reply=reply,
+                **proposal.model_dump(),
+            )
             self._shows.append(show)
+            self._ballot = Ballot(options=list(next_ideas)) if next_ideas else None
             self._save()
         logger.info("exhibition_opened", number=show.number, title=show.title)
         return show
@@ -294,21 +401,22 @@ class ExhibitionProgram:
             return None
         return show
 
-    def _load(self) -> list[Exhibition]:
+    def _load(self) -> _ProgramFile:
         if not self._path.exists():
-            return []
+            return _ProgramFile()
         try:
-            return _ProgramFile.model_validate_json(self._path.read_text()).shows
+            return _ProgramFile.model_validate_json(self._path.read_text())
         except (ValidationError, OSError) as e:
             damaged = self._path.with_name(self._path.name + ".damaged")
             logger.error("exhibitions_unreadable", error=str(e), kept_as=str(damaged))
             os.replace(self._path, damaged)
-            return []
+            return _ProgramFile()
 
     def _save(self) -> None:
         self._path.parent.mkdir(parents=True, exist_ok=True)
         draft = self._path.with_name(self._path.name + ".tmp")
-        draft.write_text(_ProgramFile(shows=self._shows).model_dump_json(indent=2))
+        program = _ProgramFile(shows=self._shows, ballot=self._ballot)
+        draft.write_text(program.model_dump_json(indent=2))
         os.replace(draft, self._path)
 
 

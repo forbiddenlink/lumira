@@ -25,6 +25,8 @@ from ..db.models import GeneratedImage
 from ..db.session import get_db
 from ..gallery.thumbnails import thumb_url
 from ..intelligence.exhibitions import (
+    BALLOT_SIZE,
+    Ballot,
     Exhibition,
     ExhibitionProgram,
     HungWork,
@@ -53,7 +55,7 @@ from .generation_registry import (
     register as register_generation_task,
 )
 from .helpers import REFUSED_PREFIX, resolve_within
-from .rate_limit import RateLimits, limiter
+from .rate_limit import RateLimits, client_network, limiter
 
 logger = get_logger(__name__)
 
@@ -3066,6 +3068,31 @@ class ExhibitionView(BaseModel):
     opened_at: datetime
     closed_at: datetime | None
     closing_note: str
+    visitors_line: str
+    reply: str
+
+
+class ShowIdea(BaseModel):
+    """An idea for the next show. What she would paint for it stays private."""
+
+    title: str
+    premise: str
+
+
+class BallotView(BaseModel):
+    """The vote on the next show. Counts appear once this visitor has voted."""
+
+    ballot_id: str
+    ideas: list[ShowIdea]
+    yours: int | None
+    votes: list[int] | None
+
+
+class VoteRequest(BaseModel):
+    """One visitor's pick for the next show."""
+
+    ballot_id: str = Field(max_length=32)
+    option: int = Field(ge=0, lt=BALLOT_SIZE)
 
 
 class ExhibitionsResponse(BaseModel):
@@ -3073,11 +3100,24 @@ class ExhibitionsResponse(BaseModel):
 
     current: ExhibitionView | None
     past: list[ExhibitionView]
+    ballot: BallotView | None
 
 
 def _exhibition_view(show: Exhibition) -> ExhibitionView:
     return ExhibitionView(
-        planned=len(show.angles), **show.model_dump(exclude={"angles"})
+        planned=len(show.angles),
+        visitors_line=show.visitors_line,
+        **show.model_dump(exclude={"angles", "ballot_result"}),
+    )
+
+
+def _ballot_view(ballot: Ballot, voter: str) -> BallotView:
+    yours = ballot.choice_of(voter)
+    return BallotView(
+        ballot_id=ballot.ballot_id,
+        ideas=[ShowIdea(title=o.title, premise=o.premise) for o in ballot.options],
+        yours=yours,
+        votes=None if yours is None else [line.votes for line in ballot.tally()],
     )
 
 
@@ -3155,10 +3195,28 @@ async def get_exhibitions(request: Request) -> ExhibitionsResponse:
     """The show on the wall now, the ones before it, and what she turned down."""
     program = get_exhibition_program()
     current = program.current()
+    ballot = program.ballot()
     return ExhibitionsResponse(
         current=_exhibition_view(current) if current else None,
         past=[_exhibition_view(show) for show in program.past()],
+        ballot=_ballot_view(ballot, client_network(request)) if ballot else None,
     )
+
+
+@router.post("/exhibitions/vote", response_model=BallotView)
+@limiter.limit("10/minute")
+def vote_for_next_show(request: Request, vote: VoteRequest) -> BallotView:
+    """Say which show you want next. One vote per network, and you can change it."""
+    voter = client_network(request)
+    try:
+        ballot = get_exhibition_program().vote(
+            ballot_id=vote.ballot_id, option=vote.option, voter=voter
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail="No such idea.") from e
+    if ballot is None:
+        raise HTTPException(status_code=409, detail="That vote has closed.")
+    return _ballot_view(ballot, voter)
 
 
 # =============================================================================

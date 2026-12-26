@@ -151,3 +151,62 @@ def test_a_repeated_angle_counts_once(program):
     with patch(PARSE, return_value=says(twice)):
         show = ensure_open_show(program, object(), model="m", mood="serene")
     assert len(show.angles) == 3
+
+
+def _on_the_ballot(program, *picks):
+    """Offer three ideas between shows and cast a vote for each pick."""
+    program.offer([proposal("A"), proposal("B"), proposal("C")])
+    ballot = program.ballot()
+    for n, pick in enumerate(picks):
+        program.vote(ballot_id=ballot.ballot_id, option=pick, voter=str(n))
+
+
+def decision(pick, ideas=("D", "E", "F")):
+    return SimpleNamespace(
+        pick=pick, reply="Not yet.", next_ideas=[proposal(title) for title in ideas]
+    )
+
+
+def test_she_can_overrule_the_visitors_and_says_why(program):
+    _on_the_ballot(program, 1, 1, 2)
+    with patch(PARSE, return_value=says(decision(3))) as parse:
+        show = ensure_open_show(program, object(), model="m", mood="bold")
+
+    asked = parse.call_args.kwargs["messages"][0]["content"]
+    assert "2. B (2 votes)" in asked
+    assert parse.call_count == 1
+    assert (show.title, show.reply) == ("C", "Not yet.")
+    assert [line.votes for line in show.ballot_result] == [0, 2, 1]
+    assert [idea.title for idea in program.ballot().options] == ["D", "E", "F"]
+
+
+@pytest.mark.parametrize("answer", [None, decision(0), decision(4)])
+def test_without_a_usable_answer_the_visitors_favourite_opens(program, answer):
+    _on_the_ballot(program, 1, 1, 2)
+    with patch(PARSE, return_value=says(answer)):
+        show = ensure_open_show(program, object(), model="m", mood="bold")
+
+    assert show.title == "B"
+    assert show.reply
+    assert len(program.ballot().options) == 3
+
+
+def test_thin_and_repeated_ideas_are_replaced_on_the_next_ballot(program):
+    _on_the_ballot(program)
+    ideas = decision(1, ideas=("A", "D", "d"))
+    with patch(PARSE, return_value=says(ideas)):
+        ensure_open_show(program, object(), model="m", mood="bold")
+
+    titles = [idea.title for idea in program.ballot().options]
+    assert titles[0] == "D"
+    assert len(set(titles)) == 3
+    assert "A" not in titles
+
+
+def test_a_show_opened_before_voting_existed_gets_a_ballot(program):
+    program.open(proposal("Already Open"))
+    with patch(PARSE) as parse:
+        ensure_open_show(program, object(), model="m", mood="bold")
+
+    parse.assert_not_called()
+    assert len(program.ballot().options) == 3

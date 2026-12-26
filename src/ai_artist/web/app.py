@@ -83,6 +83,7 @@ from .middleware import (
 )
 from .prompt_routes import router as prompt_router
 from .rate_limit import configure_rate_limiting, limiter
+from .show_routes import router as show_router
 from .websocket import ALLOWED_CLIENT_MESSAGE_TYPES
 from .websocket import manager as ws_manager
 
@@ -575,6 +576,7 @@ app.include_router(lumira_router)
 app.include_router(prompt_router)
 app.include_router(feedback_router)
 app.include_router(gallery_router)
+app.include_router(show_router)
 app.include_router(metrics_router)
 app.include_router(admin_shell_router)
 app.include_router(admin_router)
@@ -701,6 +703,7 @@ def share_page(
 
     from ..db.models import GeneratedImage
     from ..db.session import get_db
+    from ..intelligence.exhibitions import get_exhibition_program
     from .helpers import resolve_gallery_file_path
 
     db_gen = get_db()
@@ -791,6 +794,7 @@ def share_page(
                 "curator_note": wall_note or public_note,
                 "title_is_saved": bool(saved_title),
                 "exhibition": exhibition,
+                "show_number": get_exhibition_program().number_of(exhibition),
                 "model_name": _model_label(
                     _credited_model(
                         image.filename, gen_params, cast("str | None", image.model_id)
@@ -908,6 +912,16 @@ async def sitemap_xml(request: Request) -> Response:
     """Serve XML sitemap for search engine indexing."""
     base_url = str(request.base_url).rstrip("/")
 
+    from ..intelligence.exhibitions import get_exhibition_program
+
+    program = get_exhibition_program()
+    current = program.current()
+    shows = "".join(f"""    <url>
+        <loc>{base_url}/shows/{show.number}</loc>
+        <priority>0.8</priority>
+    </url>
+""" for show in ([current] if current else []) + program.past())
+
     # Build sitemap with main pages
     sitemap_content = f"""<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
@@ -941,7 +955,7 @@ async def sitemap_xml(request: Request) -> Response:
         <changefreq>daily</changefreq>
         <priority>0.3</priority>
     </url>
-</urlset>
+{shows}</urlset>
 """
     return Response(content=sitemap_content, media_type="application/xml")
 

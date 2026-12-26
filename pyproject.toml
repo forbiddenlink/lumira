@@ -63,7 +63,7 @@ package-dir = {"" = "src"}
 where = ["src"]
 
 [tool.setuptools.package-data]
-ai_artist = ["web/templates/**/*.html", "web/static/**/*"]
+ai_artist = ["web/templates/**/*.html", "web/templates/**/*.xml", "web/static/**/*"]
 
 [project.optional-dependencies]
 dev = [

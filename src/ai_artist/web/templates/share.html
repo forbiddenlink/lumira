@@ -575,7 +575,7 @@
             <span>Autonomous AI Artist</span>
             <div class="artwork-meta-dot"></div>
             {% if exhibition %}
-            <span>From the show {{ exhibition }}</span>
+            <span>From the show {% if show_number %}<a href="/shows/{{ show_number }}">{{ exhibition }}</a>{% else %}{{ exhibition }}{% endif %}</span>
             <div class="artwork-meta-dot"></div>
             {% endif %}
             {% if model_name %}<span>Painted with {{ model_name }}</span>{% endif %}
