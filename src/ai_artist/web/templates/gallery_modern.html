@@ -9,6 +9,7 @@
     />
     <meta name="robots" content="index, follow" />
     <link rel="canonical" href="{{ request.url }}" />
+    <link rel="alternate" type="application/atom+xml" title="Lumira" href="/feed.xml" />
 
     <!-- Open Graph / Social Media -->
     <meta property="og:type" content="website" />
@@ -3163,7 +3164,7 @@
       }
 
       /* Exhibitions: wall text beside the picture, then the works with labels. */
-      .show-label[hidden], .show-room[hidden], .live-atelier[hidden], .wall-note[hidden] { display: none; }
+      .show-label[hidden], .show-room[hidden], .live-atelier[hidden], .wall-note[hidden], .next-show[hidden] { display: none; }
       .show-kicker { margin: 0 0 0.2rem; font-size: 0.875rem; color: var(--text-muted); }
       .show-label-title, .exhibition-title {
         font-family: var(--font-display);
@@ -3230,6 +3231,46 @@
         color: var(--text-main);
       }
       .hung-note { display: block; margin-top: 0.3rem; font-size: 0.9375rem; line-height: 1.5; color: var(--text-muted); }
+      .next-show { max-width: 1400px; margin: 0 auto 2.75rem; padding: 0 1.25rem; box-sizing: border-box; }
+      .next-show h2 {
+        margin: 0 0 0.4rem;
+        font-family: var(--font-display);
+        font-weight: 500;
+        font-size: clamp(1.4rem, 2.2vw, 1.8rem);
+        letter-spacing: -0.02em;
+        color: var(--text-main);
+      }
+      .next-show-status { margin: 0 0 1.25rem; color: var(--text-muted); }
+      .ideas { display: grid; grid-template-columns: repeat(3, 1fr); }
+      .idea {
+        display: flex;
+        flex-direction: column;
+        gap: 0.5rem;
+        padding: 1.25rem 1.5rem 1.25rem 0;
+        border: 0;
+        border-top: 1px solid color-mix(in oklab, var(--text-main) 22%, transparent);
+        background: none;
+        color: var(--text-muted);
+        font: inherit;
+        font-size: 0.9375rem;
+        text-align: left;
+        cursor: pointer;
+      }
+      .idea-question {
+        font-family: var(--font-display);
+        font-size: 1.25rem;
+        line-height: 1.3;
+        color: var(--text-main);
+        text-wrap: balance;
+      }
+      .idea:hover .idea-question { text-decoration: underline; text-underline-offset: 4px; }
+      .idea[aria-pressed="true"] { border-top-color: var(--accent); }
+      .idea-votes { color: var(--text-main); }
+      .show-answer { margin: 0 0 2.25rem; max-width: 62ch; line-height: 1.6; color: var(--text-muted); }
+      .show-label .show-answer { margin: 0.75rem 0 0; }
+      .exhibition-title a { color: inherit; text-decoration: none; }
+      .exhibition-title a:hover { text-decoration: underline; text-underline-offset: 6px; text-decoration-thickness: 1px; }
+      @media (max-width: 720px) { .ideas { grid-template-columns: 1fr; } }
       .viewing-exhibitions .featured-work, .viewing-exhibitions .show-room { display: none; }
       .bare-hook {
         position: relative;
@@ -3579,6 +3620,7 @@
           <p class="show-kicker" id="show-label-kicker"></p>
           <h2 class="show-label-title" id="show-label-title"></h2>
           <p class="show-label-text" id="show-label-text"></p>
+          <p class="show-answer" id="show-label-answer" hidden></p>
           <button type="button" class="featured-open" data-action="switchViewMode" data-arg="exhibitions">See the exhibitions</button>
         </section>
         <section class="live-atelier" id="live-atelier" aria-label="Lumira right now">
@@ -3602,6 +3644,12 @@
     <!-- The open show, with a bare hook for each piece she has not painted yet -->
     <section class="show-room" id="show-room" aria-label="On the wall" hidden>
       <ol class="show-wall" id="show-room-wall"></ol>
+    </section>
+
+    <section class="next-show" id="next-show" aria-labelledby="next-show-title" hidden>
+      <h2 id="next-show-title">What should she show next?</h2>
+      <p class="next-show-status" id="next-show-status" role="status"></p>
+      <div class="ideas" id="next-show-ideas"></div>
     </section>
 
     <!-- Welcome hero (opt-in: /?about=1) -->
@@ -4620,13 +4668,67 @@
           : 'Open since ' + day(show.opened_at);
       }
 
+      function showAnswer(show) {
+        return show.visitors_line ? show.visitors_line + ' ' + show.reply : '';
+      }
+
+      function hangBallot(ballot) {
+        const section = document.getElementById('next-show');
+        section.hidden = !ballot;
+        if (!ballot) return;
+        const voted = ballot.yours !== null;
+        document.getElementById('next-show-status').textContent = voted
+          ? 'She will read the count when this show closes, then decide for herself. You can still change your mind.'
+          : 'Pick a question. She reads the votes, then decides for herself.';
+        document.getElementById('next-show-ideas').replaceChildren(...ballot.ideas.map(function(idea, index) {
+          const button = el('button', 'idea');
+          button.type = 'button';
+          button.setAttribute('aria-pressed', String(ballot.yours === index));
+          button.append(el('span', 'idea-question', idea.premise), el('span', '', idea.title));
+          if (voted) {
+            const count = ballot.votes[index];
+            button.append(el('span', 'idea-votes',
+              count + (count === 1 ? ' vote' : ' votes') + (ballot.yours === index ? ', yours included' : '')));
+          }
+          button.addEventListener('click', function() { voteForNextShow(ballot.ballot_id, index); });
+          return button;
+        }));
+      }
+
+      async function voteForNextShow(ballotId, option) {
+        const status = document.getElementById('next-show-status');
+        try {
+          const res = await fetch('/api/lumira/exhibitions/vote', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ ballot_id: ballotId, option: option }),
+          });
+          if (res.status === 409) {
+            hangBallot((await fetchExhibitions()).ballot);
+            status.textContent = 'She opened a new show while you were choosing. These are her next ideas.';
+            return;
+          }
+          if (!res.ok) throw new Error('vote ' + res.status);
+          hangBallot(await res.json());
+          // The buttons were rebuilt, so put keyboard focus back on the pick.
+          document.getElementById('next-show-ideas').children[option].focus();
+        } catch (e) {
+          status.textContent = 'Your vote did not go through. Wait a minute, then try again.';
+        }
+      }
+
       function exhibitionArticle(show) {
         const article = el('article', 'exhibition');
+        const title = el('h2', 'exhibition-title');
+        const link = el('a', '', show.title);
+        link.href = '/shows/' + show.number;
+        title.append(link);
         article.append(
           el('p', 'show-kicker', 'Exhibition ' + show.number + ' · ' + showDates(show)),
-          el('h2', 'exhibition-title', show.title),
+          title,
           el('p', 'exhibition-text', show.wall_text || show.premise),
         );
+        if (showAnswer(show)) article.append(el('p', 'show-answer', showAnswer(show)));
         const wall = el('ol', 'show-wall');
         fillWall(wall, show);
         article.append(wall);
@@ -4657,7 +4759,9 @@
       async function hangCurrentShow() {
         let show = null;
         try {
-          show = (await fetchExhibitions()).current;
+          const data = await fetchExhibitions();
+          show = data.current;
+          hangBallot(data.ballot);
         } catch (e) {
           console.error('Failed to load the current show:', e);
         }
@@ -4668,6 +4772,9 @@
         document.getElementById('show-label-kicker').textContent = 'Now showing, exhibition ' + show.number;
         document.getElementById('show-label-title').textContent = show.title;
         document.getElementById('show-label-text').textContent = show.wall_text || show.premise;
+        const answer = document.getElementById('show-label-answer');
+        answer.textContent = showAnswer(show);
+        answer.hidden = !answer.textContent;
         fillWall(document.getElementById('show-room-wall'), show);
       }
 

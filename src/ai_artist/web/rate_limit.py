@@ -4,6 +4,7 @@ Provides centralized rate limit configuration for generation endpoints
 with proper headers and helpful error messages.
 """
 
+import ipaddress
 import os
 from collections.abc import Awaitable, Callable
 from typing import cast
@@ -52,6 +53,22 @@ def client_ip(request: Request) -> str:
         if hops:
             return hops[-1]
     return get_remote_address(request)
+
+
+def client_network(request: Request) -> str:
+    """The client's address, or its /64 on IPv6.
+
+    One IPv6 subscriber holds a whole /64, so counting single addresses would let
+    them vote as often as they like.
+    """
+    address = client_ip(request)
+    try:
+        parsed = ipaddress.ip_address(address)
+    except ValueError:
+        return address
+    if parsed.version == 4:
+        return address
+    return str(ipaddress.ip_network(f"{address}/64", strict=False))
 
 
 # Single shared Limiter for the whole app. Previously app.py and

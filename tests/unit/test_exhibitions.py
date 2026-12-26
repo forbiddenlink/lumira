@@ -8,7 +8,7 @@ from ai_artist.intelligence.exhibitions import (
     FALLBACK_SHOWS,
     ExhibitionProgram,
     ShowProposal,
-    fallback_proposal,
+    fallback_proposals,
 )
 
 
@@ -159,9 +159,9 @@ def test_a_damaged_file_is_kept_aside_not_overwritten(tmp_path):
 def test_fallback_goes_somewhere_new_until_every_idea_is_used():
     used: list[str] = []
     for _ in FALLBACK_SHOWS:
-        used.append(fallback_proposal(used).title)
+        used.append(fallback_proposals(used)[0].title)
     assert len(set(used)) == len(FALLBACK_SHOWS)
-    assert fallback_proposal(used).title == used[0]
+    assert fallback_proposals(used)[0].title == used[0]
 
 
 def test_fallback_shows_are_complete_and_distinct():
@@ -169,3 +169,75 @@ def test_fallback_shows_are_complete_and_distinct():
         assert 4 <= len(show.angles) <= 5
         assert len(set(show.angles)) == len(show.angles)
         assert len(show.title.split()) <= 6
+
+
+def _ballot(program):
+    program.offer([_proposal("First"), _proposal("Second")])
+    return program.ballot()
+
+
+def test_a_visitor_has_one_vote_and_can_change_it(program):
+    ballot = _ballot(program)
+    program.vote(ballot_id=ballot.ballot_id, option=0, voter="a")
+    program.vote(ballot_id=ballot.ballot_id, option=0, voter="b")
+    after = program.vote(ballot_id=ballot.ballot_id, option=1, voter="a")
+
+    assert [line.votes for line in after.tally()] == [1, 1]
+    assert after.choice_of("a") == 1
+    assert after.choice_of("nobody") is None
+
+
+def test_a_vote_on_a_finished_ballot_or_a_missing_idea_does_not_count(program):
+    old = _ballot(program)
+    new = _ballot(program)
+
+    assert program.vote(ballot_id=old.ballot_id, option=0, voter="a") is None
+    for option in (-1, 2):
+        with pytest.raises(ValueError, match="No such idea"):
+            program.vote(ballot_id=new.ballot_id, option=option, voter="a")
+    assert program.ballot().votes == {}
+
+
+def test_voters_are_never_written_down_and_votes_survive_a_restart(tmp_path):
+    path = tmp_path / "exhibitions.json"
+    program = ExhibitionProgram(path)
+    ballot = _ballot(program)
+    program.vote(ballot_id=ballot.ballot_id, option=1, voter="203.0.113.9")
+
+    assert "203.0.113.9" not in path.read_text()
+    assert ExhibitionProgram(path).ballot().choice_of("203.0.113.9") == 1
+
+
+def test_a_full_ballot_still_lets_voters_change_their_mind(program, monkeypatch):
+    monkeypatch.setattr("ai_artist.intelligence.exhibitions.MAX_VOTERS", 1)
+    ballot = _ballot(program)
+    program.vote(ballot_id=ballot.ballot_id, option=0, voter="a")
+    program.vote(ballot_id=ballot.ballot_id, option=0, voter="b")
+    after = program.vote(ballot_id=ballot.ballot_id, option=1, voter="a")
+
+    assert [line.votes for line in after.tally()] == [0, 1]
+
+
+def test_opening_a_show_forgets_the_voters_and_keeps_the_count(tmp_path):
+    path = tmp_path / "exhibitions.json"
+    program = ExhibitionProgram(path)
+    ballot = _ballot(program)
+    voted = program.vote(ballot_id=ballot.ballot_id, option=1, voter="a")
+    key = next(iter(voted.votes))
+    program.open(
+        voted.options[0], ballot_result=voted.tally(), next_ideas=[_proposal("Third")]
+    )
+
+    assert key not in path.read_text()
+    assert [line.votes for line in program.current().ballot_result] == [0, 1]
+    assert [idea.title for idea in program.ballot().options] == ["Third"]
+
+
+def test_a_file_from_before_voting_still_loads(tmp_path):
+    path = tmp_path / "exhibitions.json"
+    path.write_text('{"shows": [{"number": 1, "title": "Old", "angles": ["one"]}]}')
+    program = ExhibitionProgram(path)
+
+    assert program.show(1).title == "Old"
+    assert program.show(2) is None
+    assert program.ballot() is None
