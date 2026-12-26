@@ -911,12 +911,15 @@
 
       .art-title {
         font-family: var(--font-ui);
-        font-size: 0.68rem;
+        font-size: 0.95rem;
         font-weight: 600;
-        color: var(--text-faint);
+        line-height: 1.35;
+        color: var(--text-main);
         margin-bottom: 0.35rem;
-        text-transform: uppercase;
-        letter-spacing: 0.1em;
+        display: -webkit-box;
+        -webkit-line-clamp: 2;
+        -webkit-box-orient: vertical;
+        overflow: hidden;
       }
 
       .art-prompt {
@@ -937,6 +940,10 @@
       }
 
       .tag {
+        max-width: 100%;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
         font-size: 0.65rem;
         padding: 0.2rem 0.5rem;
         border-radius: 20px;

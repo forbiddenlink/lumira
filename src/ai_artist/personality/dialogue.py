@@ -488,8 +488,7 @@ class InnerDialogue:
         )
         await self._broadcast(
             Voice.CURATOR,
-            f"Does it belong with the rest of me? Yes — if we keep {goals} "
-            f"as the quiet through-line.",
+            f"Does it belong with the rest of me? I am holding on to this: {goals}",
             metadata={"subject": subject, "goals": artistic_goals or []},
         )
 
