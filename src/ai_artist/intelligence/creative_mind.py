@@ -25,7 +25,7 @@ from ..core.spend_guard import (
 )
 from ..utils.logging import get_logger
 from .desire_engine import DesireEngine, get_desire_engine
-from .studio_session import drives_for_mode, overused_motifs
+from .studio_session import drives_for_mode, overused_motifs, without_motifs
 
 logger = get_logger(__name__)
 
@@ -290,7 +290,11 @@ class CreativeMind:
     def _build_system_prompt(self, among: tuple[str, ...] = ()) -> str:
         """Build the system prompt that defines Lumira's creative personality."""
         # Get profile description for rich identity context
-        profile_context = self.profile.describe_for_llm()
+        # Ideas she is resting stay out, or the profile asks for them again
+        concepts = without_motifs(
+            self.profile.influences.concepts, self.resting_motifs()
+        )
+        profile_context = self.profile.describe_for_llm(concepts=concepts)
 
         # Phase 4: include current creative desires so the LLM factors them in
         desire_section = ""
@@ -311,7 +315,7 @@ class CreativeMind:
             )
 
         # Get a random inspiration element for variety
-        inspiration = self.profile.get_random_inspiration()
+        inspiration = self.profile.get_random_inspiration(concepts=concepts)
         inspiration_hint = (
             f"\n\nINSPIRATION SEED: Today, consider how {inspiration['artist']}'s "
             f"approach to {inspiration['movement']} might inform your work. "
@@ -338,6 +342,12 @@ class CreativeMind:
     def _build_context_prompt(self, context: dict[str, Any]) -> str:
         """Build the context section of the prompt with current state."""
         parts = []
+        resting = [] if context.get("user_request") else self.resting_motifs()
+
+        def fresh(items: list[str]) -> str:
+            """The mood's preferences, minus anything she is resting."""
+            kept = without_motifs(items, resting)
+            return ", ".join(kept) or "your choice, unlike your recent work"
 
         # Current mood
         if self.mood_system:
@@ -416,13 +426,13 @@ class CreativeMind:
 
             parts.append(
                 f"\nMOOD AFFINITIES (for {mood.value}):\n"
-                f"- Preferred subjects: {', '.join(preferred_subjects)}\n"
-                f"- Color palette: {', '.join(color_palette['primary_colors'])} "
+                f"- Preferred subjects: {fresh(preferred_subjects)}\n"
+                f"- Color palette: {fresh(color_palette['primary_colors'])} "
                 f"(saturation: {color_palette['saturation']}, brightness: {color_palette['brightness']})\n"
                 f"- Avoid colors: {', '.join(color_palette['avoid_colors'])}\n"
-                f"- Preferred styles: {', '.join(style_prefs['preferred_styles'])}\n"
-                f"- Preferred lighting: {', '.join(style_prefs['preferred_lighting'])}\n"
-                f"- Preferred techniques: {', '.join(style_prefs['preferred_techniques'])}\n"
+                f"- Preferred styles: {fresh(style_prefs['preferred_styles'])}\n"
+                f"- Preferred lighting: {fresh(style_prefs['preferred_lighting'])}\n"
+                f"- Preferred techniques: {fresh(style_prefs['preferred_techniques'])}\n"
                 f"- Composition: {style_prefs['composition']}"
             )
 
@@ -454,13 +464,6 @@ class CreativeMind:
             )
         if novelty_context["recent_styles"]:
             parts.append(f"styles: {', '.join(novelty_context['recent_styles'][:5])}")
-
-        resting = [] if context.get("user_request") else self.resting_motifs()
-        if resting:
-            parts.append(
-                "\nRESTING MOTIFS (you have leaned on these in most recent works; "
-                f"leave them out of this one): {', '.join(resting)}"
-            )
 
         # Additional context
         if context.get("theme"):
@@ -497,6 +500,16 @@ class CreativeMind:
                     if context.get("seed_style")
                     else ""
                 )
+            )
+
+        # Last, because her reflections and hypothesis often repeat the habit
+        if resting:
+            parts.append(
+                "\nRESTING MOTIFS (you have leaned on these in most recent works): "
+                f"{', '.join(resting)}. Leave them out of this one, along with close "
+                "synonyms. This outranks everything above except the subject you "
+                "were given. Do not rebuild a recent composition around a new "
+                "subject: change the viewpoint, the scale and where the light falls."
             )
 
         return "\n".join(parts)

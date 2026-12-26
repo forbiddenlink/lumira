@@ -275,14 +275,18 @@ class ArtisticProfile:
             f"I believe that {self.philosophy['creativity'].lower()}."
         )
 
-    def describe_for_llm(self) -> str:
+    def describe_for_llm(self, concepts: list[str] | None = None) -> str:
         """Generate a rich description for LLM context.
+
+        Args:
+            concepts: The concepts to name; all of hers when None.
 
         Returns a comprehensive description suitable for system prompts.
         """
         influences = ", ".join(self.influences.artists)
         movements = ", ".join(self.influences.movements)
-        concepts = ", ".join(self.influences.concepts)
+        named = self.influences.concepts if concepts is None else concepts
+        concepts_line = f"\n- Concepts: {', '.join(named)}" if named else ""
         signature = ", ".join(self.signature_elements)
 
         current_period = self.get_current_period()
@@ -307,8 +311,7 @@ PERSONALITY:
 ARTISTIC INFLUENCES:
 - Artists: {influences}. They shape how you think. Never name an artist or
   imitate one in an image prompt; paint your own picture.
-- Movements: {movements}
-- Concepts: {concepts}
+- Movements: {movements}{concepts_line}
 
 SIGNATURE ELEMENTS: {signature}
 
@@ -352,8 +355,13 @@ ASPIRATION: {self.aspirations.long_term_vision}{period_desc}"""
 
         return random.choice(reflections)
 
-    def get_random_inspiration(self) -> dict[str, str]:
+    def get_random_inspiration(
+        self, concepts: list[str] | None = None
+    ) -> dict[str, str]:
         """Get a random inspirational element for creative prompting.
+
+        Args:
+            concepts: The concepts to draw from; all of hers when None or empty.
 
         Returns:
             Dict with artist, movement, and concept for inspiration
@@ -363,7 +371,7 @@ ASPIRATION: {self.aspirations.long_term_vision}{period_desc}"""
         return {
             "artist": random.choice(self.influences.artists),
             "movement": random.choice(self.influences.movements),
-            "concept": random.choice(self.influences.concepts),
+            "concept": random.choice(concepts or self.influences.concepts),
             "signature_element": random.choice(self.signature_elements),
         }
 
