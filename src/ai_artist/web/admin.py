@@ -128,7 +128,7 @@ def get_statistics(
 
     except Exception as e:
         logger.error("stats_error", error=str(e))
-        raise HTTPException(status_code=500, detail=str(e)) from e
+        raise HTTPException(status_code=500, detail="Could not load stats") from e
 
 
 @router.get("/performance")
@@ -301,7 +301,7 @@ def delete_artwork(
         raise
     except Exception as e:
         logger.error("delete_error", artwork_id=artwork_id, error=str(e))
-        raise HTTPException(status_code=500, detail=str(e)) from e
+        raise HTTPException(status_code=500, detail="Could not delete artwork") from e
 
 
 @router.post("/cache/clear")
@@ -325,4 +325,4 @@ async def clear_cache() -> dict[str, str]:
 
     except Exception as e:
         logger.error("cache_clear_error", error=str(e))
-        raise HTTPException(status_code=500, detail=str(e)) from e
+        raise HTTPException(status_code=500, detail="Could not clear cache") from e
