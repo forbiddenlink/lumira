@@ -5,6 +5,7 @@ Consolidates all generation modes into one easy-to-use interface.
 """
 
 import argparse
+import random
 import sys
 from pathlib import Path
 
@@ -12,7 +13,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
 
 from ai_artist.core.generator import ImageGenerator
-from ai_artist.utils.config import load_config
+from ai_artist.gallery.manager import GalleryManager
+from ai_artist.utils.config import Config, get_torch_dtype, load_config
 from ai_artist.utils.logging import get_logger
 
 logger = get_logger(__name__)
@@ -63,7 +65,50 @@ ULTIMATE_PROMPTS = [
 ]
 
 
-def generate_single(config: dict, prompt: str = None, output_dir: Path = None):
+def load_generator(config: Config) -> ImageGenerator:
+    """Build the local generator and load its weights (and LoRA, if configured)."""
+    generator = ImageGenerator(
+        model_id=config.model.base_model,
+        device=config.model.device,
+        dtype=get_torch_dtype(config.model.dtype),
+    )
+    generator.load_model()
+    if config.model.lora_path:
+        generator.load_lora(
+            lora_path=Path(config.model.lora_path),
+            lora_scale=config.model.lora_scale,
+        )
+    return generator
+
+
+def generate_and_save(
+    generator: ImageGenerator, gallery: GalleryManager, config: Config, prompt: str
+) -> Path | None:
+    """Generate one image, save it to the gallery and return its path."""
+    # The gallery names files by second and seed, so a seed keeps names unique.
+    seed = random.randrange(2**32)
+    images = generator.generate(
+        prompt=prompt,
+        negative_prompt=config.generation.negative_prompt,
+        width=config.generation.width,
+        height=config.generation.height,
+        num_inference_steps=config.generation.num_inference_steps,
+        guidance_scale=config.generation.guidance_scale,
+        num_images=1,
+        seed=seed,
+    )
+    if not images:
+        return None
+    return gallery.save_image(
+        image=images[0],
+        prompt=prompt,
+        metadata={"model": config.model.base_model, "seed": seed},
+    )
+
+
+def generate_single(
+    config: Config, prompt: str | None = None, output_dir: Path | None = None
+):
     """Generate a single image."""
     if not prompt:
         prompt = input("Enter prompt: ").strip()
@@ -73,18 +118,16 @@ def generate_single(config: dict, prompt: str = None, output_dir: Path = None):
 
     print(f"\n🎨 Generating: {prompt}")
 
-    generator = ImageGenerator(config)
-    images = generator.generate(
-        prompt=prompt, num_images=1, output_dir=output_dir or Path("gallery")
-    )
+    gallery = GalleryManager(output_dir or Path("gallery"))
+    saved_path = generate_and_save(load_generator(config), gallery, config, prompt)
 
-    if images:
-        print(f"✅ Generated: {images[0]}")
+    if saved_path:
+        print(f"✅ Generated: {saved_path}")
     else:
         print("❌ Generation failed")
 
 
-def generate_batch(config: dict, num_images: int, output_dir: Path = None):
+def generate_batch(config: Config, num_images: int, output_dir: Path | None = None):
     """Generate multiple images from user prompts."""
     prompts = []
 
@@ -96,35 +139,37 @@ def generate_batch(config: dict, num_images: int, output_dir: Path = None):
         else:
             prompts.append(f"beautiful artistic scene {i + 1}")
 
-    generator = ImageGenerator(config)
+    generator = load_generator(config)
+    gallery = GalleryManager(output_dir or Path("gallery"))
     print(f"\n🎨 Generating {len(prompts)} images...")
 
     for i, prompt in enumerate(prompts, 1):
         print(f"\n[{i}/{len(prompts)}] {prompt}")
-        images = generator.generate(
-            prompt=prompt, num_images=1, output_dir=output_dir or Path("gallery")
-        )
-        if images:
-            print(f"  ✅ {images[0]}")
+        saved_path = generate_and_save(generator, gallery, config, prompt)
+        if saved_path:
+            print(f"  ✅ {saved_path}")
         else:
             print("  ❌ Failed")
 
 
 def generate_collection(
-    config: dict, prompts: list[str], collection_name: str, output_dir: Path = None
+    config: Config,
+    prompts: list[str],
+    collection_name: str,
+    output_dir: Path | None = None,
 ):
     """Generate a themed collection."""
     print(f"\n🎨 Generating {collection_name} Collection ({len(prompts)} images)")
     print("=" * 70)
 
-    generator = ImageGenerator(config)
-    output_path = output_dir or Path("gallery")
+    generator = load_generator(config)
+    gallery = GalleryManager(output_dir or Path("gallery"))
 
     for i, prompt in enumerate(prompts, 1):
         print(f"\n[{i}/{len(prompts)}] {prompt}")
-        images = generator.generate(prompt=prompt, num_images=1, output_dir=output_path)
-        if images:
-            print(f"  ✅ {images[0].name}")
+        saved_path = generate_and_save(generator, gallery, config, prompt)
+        if saved_path:
+            print(f"  ✅ {saved_path.name}")
         else:
             print("  ❌ Failed")
 
@@ -207,8 +252,8 @@ Examples:
     print("=" * 70)
 
     # Check for LoRA
-    lora_path = config.get("model", {}).get("lora_path")
-    lora_scale = config.get("model", {}).get("lora_scale", 0.8)
+    lora_path = config.model.lora_path
+    lora_scale = config.model.lora_scale
     if lora_path:
         lora_name = Path(lora_path).name
         print(f"✨ LoRA Active: {lora_name} (scale: {lora_scale})")
