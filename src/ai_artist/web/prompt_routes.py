@@ -222,7 +222,7 @@ async def list_style_presets(
         ]
     except Exception as e:
         logger.error("list_presets_failed", error=str(e))
-        raise HTTPException(status_code=500, detail=str(e)) from e
+        raise HTTPException(status_code=500, detail="Could not list presets") from e
 
 
 @router.get("/styles/{preset_name}", response_model=StylePresetResponse)
@@ -247,7 +247,7 @@ async def get_style_preset(request: Request, preset_name: str) -> StylePresetRes
         raise
     except Exception as e:
         logger.error("get_preset_failed", preset_name=preset_name, error=str(e))
-        raise HTTPException(status_code=500, detail=str(e)) from e
+        raise HTTPException(status_code=500, detail="Could not load preset") from e
 
 
 @router.post("/styles/apply", response_model=ApplyStyleResponse)
@@ -284,4 +284,4 @@ async def apply_style_preset(
         raise
     except Exception as e:
         logger.error("apply_preset_failed", error=str(e))
-        raise HTTPException(status_code=500, detail=str(e)) from e
+        raise HTTPException(status_code=500, detail="Could not apply preset") from e

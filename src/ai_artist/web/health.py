@@ -207,7 +207,7 @@ async def _check_model_pool() -> bool | dict[str, Any]:
         return {"ok": True, "enabled": False}
     except Exception as e:
         logger.warning("model_pool_check_failed", error=str(e))
-        return {"ok": False, "error": str(e)}
+        return {"ok": False, "error": "Model pool check failed"}
 
 
 async def _check_gallery_writable() -> dict[str, Any]:
@@ -224,4 +224,4 @@ async def _check_gallery_writable() -> dict[str, Any]:
         return {"ok": True}
     except Exception as e:
         logger.warning("gallery_writable_check_failed", error=str(e))
-        return {"ok": False, "error": str(e)}
+        return {"ok": False, "error": "Gallery is not writable"}

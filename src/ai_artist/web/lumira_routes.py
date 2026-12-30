@@ -2150,7 +2150,7 @@ async def create_artwork(
                 )
                 await ws_manager.send_generation_error(
                     session_id=session_id,
-                    error=f"Generation failed: {str(e)}",
+                    error="Generation failed. Please try again.",
                 )
             finally:
                 if generator:
@@ -2593,7 +2593,7 @@ async def user_request_creation(
                 )
                 await ws_manager.send_generation_error(
                     session_id=session_id,
-                    error=f"Generation failed: {str(e)}",
+                    error="Generation failed. Please try again.",
                 )
             finally:
                 if generator:
@@ -3298,7 +3298,7 @@ async def create_soundtrack(
         raise HTTPException(status_code=503, detail=str(e)) from e
     except Exception as e:
         logger.error("soundtrack_generation_failed", error=str(e))
-        raise HTTPException(status_code=502, detail=f"Spiral audio failed: {e}") from e
+        raise HTTPException(status_code=502, detail="Spiral audio failed") from e
 
     return SpiralMediaResponse(
         path=str(path),
@@ -3354,7 +3354,7 @@ async def create_video(
         raise HTTPException(status_code=503, detail=str(e)) from e
     except Exception as e:
         logger.error("video_generation_failed", error=str(e))
-        raise HTTPException(status_code=502, detail=f"Spiral video failed: {e}") from e
+        raise HTTPException(status_code=502, detail="Spiral video failed") from e
 
     url = _media_public_url(path)
 
@@ -4190,7 +4190,7 @@ async def create_with_reference(
                 )
                 await ws_manager.send_generation_error(
                     session_id=session_id,
-                    error=f"Generation failed: {str(e)}",
+                    error="Generation failed. Please try again.",
                 )
             finally:
                 if generator:
@@ -4417,7 +4417,7 @@ def img2img_generation(
         raise
     except Exception as e:
         logger.error(f"Img2img generation failed: {e}")
-        raise HTTPException(status_code=500, detail=str(e)) from e
+        raise HTTPException(status_code=500, detail="Image generation failed") from e
     finally:
         if "generator" in locals():
             generator.clear_vram()
@@ -4674,7 +4674,9 @@ def generate_variations(
         raise
     except Exception as e:
         logger.error(f"Variations generation failed: {e}")
-        raise HTTPException(status_code=500, detail=str(e)) from e
+        raise HTTPException(
+            status_code=500, detail="Variations generation failed"
+        ) from e
     finally:
         if "generator" in locals():
             generator.clear_vram()
@@ -5675,7 +5677,7 @@ def export_video(
         logger.error("video_export_failed", error=str(e))
         raise HTTPException(
             status_code=500,
-            detail=f"Video generation failed: {e}",
+            detail="Video generation failed",
         ) from e
 
 

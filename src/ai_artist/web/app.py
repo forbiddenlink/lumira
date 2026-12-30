@@ -1612,8 +1612,11 @@ async def upload_batch(
                 }
             )
 
+        except HTTPException as e:
+            errors.append({"index": idx, "error": str(e.detail)})
         except Exception as e:
-            errors.append({"index": idx, "error": str(e)})
+            logger.error("batch_upload_item_failed", index=idx, error=str(e))
+            errors.append({"index": idx, "error": "Upload failed"})
 
     logger.info("batch_upload_completed", success=len(results), errors=len(errors))
 
@@ -1927,7 +1930,9 @@ async def generate_artwork(
             raise
         except Exception as e:
             logger.error("generation_failed", session_id=session_id, error=str(e))
-            await ws_manager.send_generation_error(session_id=session_id, error=str(e))
+            await ws_manager.send_generation_error(
+                session_id=session_id, error="Generation failed. Please try again."
+            )
         finally:
             # Cleanup generator resources
             if generator:
